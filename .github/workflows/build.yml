@@ -1,0 +1,32 @@
+name: Build VST3 (Windows)
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure
+        run: cmake -B build -A x64
+
+      - name: Build
+        run: cmake --build build --config Release --parallel
+
+      - name: Prepare package
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Copy-Item -Recurse "build/WavetableSynth_artefacts/Release/VST3/Wavetable Synth.vst3" "dist/Wavetable Synth.vst3"
+          Copy-Item INSTALAR.md dist/INSTALAR.md
+          Get-ChildItem -Recurse dist | Select-Object FullName
+
+      - name: Upload VST3
+        uses: actions/upload-artifact@v4
+        with:
+          name: WavetableSynth-VST3-Windows
+          path: dist/
