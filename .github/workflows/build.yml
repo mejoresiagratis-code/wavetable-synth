@@ -17,16 +17,29 @@ jobs:
       - name: Build
         run: cmake --build build --config Release --parallel
 
+      - name: Test sound engine and plugin
+        run: ctest --test-dir build -C Release --output-on-failure -V
+
+      # pluginval carga el VST3 como lo haría un programa de música y busca fallos.
+      - name: Validate VST3 with pluginval
+        shell: pwsh
+        run: |
+          Invoke-WebRequest "https://github.com/Tracktion/pluginval/releases/download/v1.0.3/pluginval_Windows.zip" -OutFile pluginval.zip
+          Expand-Archive pluginval.zip -DestinationPath pluginval
+          $plugin = Resolve-Path "build/WavetableSynth_artefacts/Release/VST3/Wavetable Synth.vst3"
+          $p = Start-Process -Wait -PassThru -NoNewWindow ./pluginval/pluginval.exe -ArgumentList "--strictness-level 8 --timeout-ms 300000 --validate `"$plugin`""
+          if ($p.ExitCode -ne 0) { exit 1 }
+
       - name: Prepare package
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force dist | Out-Null
           Copy-Item -Recurse "build/WavetableSynth_artefacts/Release/VST3/Wavetable Synth.vst3" "dist/Wavetable Synth.vst3"
           Copy-Item INSTALAR.md dist/INSTALAR.md
-          Get-ChildItem -Recurse dist | Select-Object FullName
+          Get-ChildItem -Recurse -File dist | Get-FileHash -Algorithm SHA256 | Format-List Path, Hash
 
       - name: Upload VST3
         uses: actions/upload-artifact@v4
         with:
-          name: WavetableSynth-VST3-Windows
+          name: WavetableSynth-0.2.0-Windows
           path: dist/

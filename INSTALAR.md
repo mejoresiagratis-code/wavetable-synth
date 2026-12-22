@@ -10,3 +10,15 @@
 6. Toca con el teclado MIDI o el piano roll. Prueba a mover **Wavetable** y **Position**.
 
 Si no aparece: reinicia FL Studio y repite el paso 3.
+
+**Para actualizar:** cierra FL Studio, sustituye la carpeta `Wavetable Synth.vst3` por la nueva y vuelve a abrirlo.
+
+## Tres sonidos para probar
+
+Parte siempre de un canal nuevo de Wavetable Synth.
+
+**Supersierra ancha:** A Position 0.67, A Unison 7, A Detune 0.4, A Width 1.
+
+**Bajo con filtro:** A Position 0.67, Sub Level 0.6, Filter On, Cutoff 200 Hz, Resonance 0.4, Env 2 Amount 0.5, Voice Mode Mono, Glide 0.05.
+
+**Wobble:** A Wavetable Digital Spectrum, A Position 0.4, Filter On, Cutoff 500 Hz, Resonance 0.5, LFO 1 Tempo Sync activado, LFO 1 Division 1/8, Mod 1 Source LFO 1, Mod 1 Destination Filter Cutoff, Mod 1 Amount 0.4.

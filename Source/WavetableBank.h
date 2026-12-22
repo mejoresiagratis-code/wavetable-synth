@@ -10,9 +10,10 @@ class WavetableBank
 public:
     static constexpr int tableSize    = 2048;
     static constexpr int numFrames    = 32;
-    static constexpr int numLevels    = 10;   // niveles anti-aliasing (por octavas)
+    static constexpr int numLevels    = 19;   // niveles anti-aliasing (cada media octava)
     static constexpr int maxHarmonics = 512;
     static constexpr int numTables    = 4;
+    static constexpr int frameStride  = tableSize + 1;   // un punto extra para interpolar
 
     static const char* tableName (int t)
     {
@@ -22,47 +23,35 @@ public:
 
     WavetableBank()
     {
-        data.assign ((size_t) numTables * numLevels * numFrames * (tableSize + 1), 0.0f);
+        data.assign ((size_t) numTables * numLevels * numFrames * frameStride, 0.0f);
         build();
     }
 
-    // Elige el nivel adecuado para que no haya aliasing a esa frecuencia.
+    static int harmonicsForLevel (int level)
+    {
+        return std::max (1, (int) std::lround (maxHarmonics * std::exp2 (-0.5 * level)));
+    }
+
+    // Elige el nivel con más armónicos que no produce aliasing a esa frecuencia.
     static int levelForFrequency (double freq, double sampleRate)
     {
         const double allowed = sampleRate * 0.5 / std::max (freq, 1.0);
-        int level = 0;
-        while (level < numLevels - 1 && (maxHarmonics >> level) > allowed)
-            ++level;
-        return level;
+        if (allowed >= maxHarmonics) return 0;
+        const int level = (int) std::ceil (2.0 * std::log2 (maxHarmonics / std::max (allowed, 1.0)));
+        // El redondeo de harmonicsForLevel puede pasarse por un armónico.
+        return std::min (level + (level < numLevels - 1 && harmonicsForLevel (level) > allowed ? 1 : 0), numLevels - 1);
     }
 
-    // phase en [0,1), framePos en [0,1]
-    float read (int table, int level, float framePos, float phase) const
-    {
-        const float fp = std::clamp (framePos, 0.0f, 1.0f) * (float) (numFrames - 1);
-        const int f0 = std::min ((int) fp, numFrames - 1);
-        const int f1 = std::min (f0 + 1, numFrames - 1);
-        const float ff = fp - (float) f0;
-
-        const float x = phase * (float) tableSize;
-        const int i = std::min ((int) x, tableSize - 1);
-        const float fr = x - (float) i;
-
-        const float* a = frame (table, level, f0);
-        const float* b = frame (table, level, f1);
-        const float sa = a[i] + (a[i + 1] - a[i]) * fr;
-        const float sb = b[i] + (b[i + 1] - b[i]) * fr;
-        return sa + (sb - sa) * ff;
-    }
+    // Los fotogramas de una misma tabla y nivel están seguidos, cada frameStride muestras.
+    const float* frame (int table, int level, int f) const { return data.data() + offset (table, level, f); }
 
 private:
     std::vector<float> data;
 
     size_t offset (int table, int level, int f) const
     {
-        return ((((size_t) table * numLevels + level) * numFrames) + f) * (tableSize + 1);
+        return (size_t) (((table * numLevels + level) * numFrames + f) * frameStride);
     }
-    const float* frame (int table, int level, int f) const { return data.data() + offset (table, level, f); }
 
     static float lerp (float a, float b, float t) { return a + (b - a) * t; }
     static float sq (float x) { return x * x; }
@@ -136,12 +125,12 @@ private:
                 float gain = 1.0f;
                 for (int level = 0; level < numLevels; ++level)
                 {
-                    const int maxH = maxHarmonics >> level;
+                    const int maxH = harmonicsForLevel (level);
                     std::fill (tmp.begin(), tmp.end(), 0.0f);
                     for (int h = 1; h <= maxH; ++h)
                     {
                         const float a = amps[(size_t) h];
-                        if (a == 0.0f) continue;
+                        if (std::abs (a) < 1.0e-12f) continue;
                         int idx = 0;
                         for (int n = 0; n < tableSize; ++n)
                         {

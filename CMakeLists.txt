@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(WavetableSynth VERSION 0.1.0)
+project(WavetableSynth VERSION 0.2.0)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -26,6 +26,7 @@ juce_add_plugin(WavetableSynth
 target_sources(WavetableSynth PRIVATE
     Source/PluginProcessor.cpp
     Source/PluginProcessor.h
+    Source/SynthEngine.h
     Source/WavetableBank.h)
 
 target_compile_definitions(WavetableSynth PUBLIC
@@ -39,3 +40,18 @@ target_link_libraries(WavetableSynth
     PUBLIC
         juce::juce_recommended_config_flags
         juce::juce_recommended_warning_flags)
+
+# Pruebas automáticas (ctest)
+enable_testing()
+
+add_executable(EngineTests Tests/EngineTests.cpp)
+add_test(NAME EngineTests COMMAND EngineTests)
+
+juce_add_console_app(PluginTests)
+target_sources(PluginTests PRIVATE Tests/PluginTests.cpp)
+target_include_directories(PluginTests PRIVATE
+    $<TARGET_PROPERTY:WavetableSynth,INCLUDE_DIRECTORIES>)
+target_compile_definitions(PluginTests PRIVATE
+    $<TARGET_PROPERTY:WavetableSynth,COMPILE_DEFINITIONS>)
+target_link_libraries(PluginTests PRIVATE WavetableSynth)
+add_test(NAME PluginTests COMMAND PluginTests)
