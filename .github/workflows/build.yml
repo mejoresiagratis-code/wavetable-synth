@@ -41,5 +41,5 @@ jobs:
       - name: Upload VST3
         uses: actions/upload-artifact@v4
         with:
-          name: WavetableSynth-0.2.0-Windows
+          name: WavetableSynth-0.3.0-Windows
           path: dist/

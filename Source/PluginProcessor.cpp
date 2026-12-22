@@ -1,4 +1,6 @@
 #include "PluginProcessor.h"
+#include "FactoryPresets.h"
+#include "PluginEditor.h"
 
 namespace
 {
@@ -8,6 +10,9 @@ namespace
                                             "1/8 triplet", "1/16 triplet" };
     constexpr float divisionBeats[] { 32, 16, 8, 4, 2, 1, 0.5f, 0.25f, 0.125f,
                                       3, 1.5f, 0.75f, 4.0f / 3.0f, 2.0f / 3.0f, 1.0f / 3.0f, 1.0f / 6.0f };
+
+    // El delay usa las mismas divisiones, pero desde 1/2: los compases enteros no caben en su memoria.
+    constexpr int firstDelayDivision = 4;
 
     // Mismo orden que synth::ModSource y synth::ModDest.
     const juce::StringArray sourceNames { "None", "Env 1", "Env 2", "LFO 1", "LFO 2", "Velocity", "Mod Wheel",
@@ -141,6 +146,67 @@ juce::AudioProcessorValueTreeState::ParameterLayout WavetableSynthProcessor::cre
         layout.add (std::move (g));
     }
     {
+        auto g = group ("dist", "FX Distortion");
+        addBool   (*g, "ds_on", "Distortion On", false);
+        addChoice (*g, "ds_mode", "Distortion Type", { "Soft", "Hard", "Fold", "Crush" }, 0);
+        addFloat  (*g, "ds_drive", "Distortion Drive", unit, 0.3f);
+        addFloat  (*g, "ds_tone", "Distortion Tone", unit, 1.0f);
+        addFloat  (*g, "ds_mix", "Distortion Mix", unit, 1.0f);
+        layout.add (std::move (g));
+    }
+    {
+        auto g = group ("eq", "FX EQ");
+        const NormalisableRange<float> db { -15.0f, 15.0f, 0.1f };
+        addBool   (*g, "eq_on", "EQ On", false);
+        addFloat  (*g, "eq_low", "EQ Low", db, 0.0f, "dB");
+        addFloat  (*g, "eq_midf", "EQ Mid Freq", { 150.0f, 8000.0f, 1.0f, 0.35f }, 1000.0f, "Hz");
+        addFloat  (*g, "eq_mid", "EQ Mid", db, 0.0f, "dB");
+        addFloat  (*g, "eq_high", "EQ High", db, 0.0f, "dB");
+        layout.add (std::move (g));
+    }
+    {
+        auto g = group ("comp", "FX Compressor");
+        addBool   (*g, "cp_on", "Compressor On", false);
+        addFloat  (*g, "cp_thr", "Comp Threshold", { -48.0f, 0.0f, 0.1f }, -18.0f, "dB");
+        addFloat  (*g, "cp_ratio", "Comp Ratio", { 1.0f, 20.0f, 0.1f, 0.4f }, 4.0f, ": 1");
+        addFloat  (*g, "cp_att", "Comp Attack", { 0.1f, 200.0f, 0.1f, 0.35f }, 10.0f, "ms");
+        addFloat  (*g, "cp_rel", "Comp Release", { 5.0f, 1000.0f, 1.0f, 0.4f }, 120.0f, "ms");
+        addFloat  (*g, "cp_gain", "Comp Makeup", { 0.0f, 24.0f, 0.1f }, 0.0f, "dB");
+        layout.add (std::move (g));
+    }
+    {
+        auto g = group ("chorus", "FX Chorus");
+        addBool   (*g, "ch_on", "Chorus On", false);
+        addFloat  (*g, "ch_rate", "Chorus Rate", { 0.02f, 8.0f, 0.01f, 0.4f }, 0.6f, "Hz");
+        addFloat  (*g, "ch_depth", "Chorus Depth", unit, 0.4f);
+        addFloat  (*g, "ch_mix", "Chorus Mix", unit, 0.5f);
+        layout.add (std::move (g));
+    }
+    {
+        auto g = group ("delay", "FX Delay");
+        StringArray divisions (divisionNames);
+        divisions.removeRange (0, firstDelayDivision);
+        addBool   (*g, "dl_on", "Delay On", false);
+        addBool   (*g, "dl_sync", "Delay Tempo Sync", true);
+        addChoice (*g, "dl_div", "Delay Division", divisions, 2);
+        addFloat  (*g, "dl_time", "Delay Time (no sync)", { 1.0f, 2000.0f, 0.1f, 0.4f }, 375.0f, "ms");
+        addFloat  (*g, "dl_fb", "Delay Feedback", { 0.0f, 0.95f, 0.001f }, 0.35f);
+        addFloat  (*g, "dl_tone", "Delay Tone", unit, 0.7f);
+        addBool   (*g, "dl_pp", "Delay Ping-Pong", true);
+        addFloat  (*g, "dl_mix", "Delay Mix", unit, 0.25f);
+        layout.add (std::move (g));
+    }
+    {
+        auto g = group ("reverb", "FX Reverb");
+        addBool   (*g, "rv_on", "Reverb On", false);
+        addFloat  (*g, "rv_size", "Reverb Size", unit, 0.6f);
+        addFloat  (*g, "rv_decay", "Reverb Decay", { 0.2f, 20.0f, 0.01f, 0.35f }, 2.5f, "s");
+        addFloat  (*g, "rv_damp", "Reverb Damping", unit, 0.4f);
+        addFloat  (*g, "rv_pre", "Reverb Pre-Delay", { 0.0f, 200.0f, 0.1f, 0.5f }, 10.0f, "ms");
+        addFloat  (*g, "rv_mix", "Reverb Mix", unit, 0.25f);
+        layout.add (std::move (g));
+    }
+    {
         auto g = group ("global", "Global");
         addFloat  (*g, "gain", "Volume", { -48.0f, 6.0f, 0.1f }, -9.0f, "dB");
         addChoice (*g, "mode", "Voice Mode", { "Poly", "Mono", "Legato" }, 0);
@@ -193,6 +259,14 @@ void WavetableSynthProcessor::connectParameters()
     filterEnv = get ("f_env");
     voiceMode = get ("mode");       glide = get ("glide");           bendRange = get ("bend");
     gain = get ("gain");
+
+    dist   = { get ("ds_on"), get ("ds_mode"), get ("ds_drive"), get ("ds_tone"), get ("ds_mix") };
+    eq     = { get ("eq_on"), get ("eq_low"), get ("eq_midf"), get ("eq_mid"), get ("eq_high") };
+    comp   = { get ("cp_on"), get ("cp_thr"), get ("cp_ratio"), get ("cp_att"), get ("cp_rel"), get ("cp_gain") };
+    chorus = { get ("ch_on"), get ("ch_rate"), get ("ch_depth"), get ("ch_mix") };
+    delay  = { get ("dl_on"), get ("dl_sync"), get ("dl_div"), get ("dl_time"), get ("dl_fb"), get ("dl_tone"),
+               get ("dl_pp"), get ("dl_mix") };
+    reverb = { get ("rv_on"), get ("rv_size"), get ("rv_decay"), get ("rv_damp"), get ("rv_pre"), get ("rv_mix") };
 }
 
 synth::Params WavetableSynthProcessor::readParameters() const
@@ -241,8 +315,26 @@ synth::Params WavetableSynthProcessor::readParameters() const
     p.mode      = (synth::VoiceMode) asInt (voiceMode);
     p.glide     = asFloat (glide);
     p.bendRange = asFloat (bendRange);
-    p.gain      = juce::Decibels::decibelsToGain (asFloat (gain));
+    p.gain      = 1.0f;   // el volumen se aplica al final, después de los efectos
     p.bpm       = bpm;
+    return p;
+}
+
+fx::Params WavetableSynthProcessor::readEffects() const
+{
+    auto on = [] (Value v) { return asInt (v) != 0; };
+    fx::Params p;
+    p.dist   = { on (dist.on), (fx::DistMode) asInt (dist.mode), asFloat (dist.drive), asFloat (dist.tone), asFloat (dist.mix) };
+    p.eq     = { on (eq.on), asFloat (eq.low), asFloat (eq.midHz), asFloat (eq.mid), asFloat (eq.high) };
+    p.comp   = { on (comp.on), asFloat (comp.threshold), asFloat (comp.ratio), asFloat (comp.attack),
+                 asFloat (comp.release), asFloat (comp.makeup) };
+    p.chorus = { on (chorus.on), asFloat (chorus.rate), asFloat (chorus.depth), asFloat (chorus.mix) };
+    const float seconds = on (delay.sync) ? divisionBeats[asInt (delay.division) + firstDelayDivision] * 60.0f / (float) bpm
+                                          : asFloat (delay.time) * 0.001f;
+    p.delay  = { on (delay.on), seconds, asFloat (delay.feedback), asFloat (delay.tone), asFloat (delay.mix), on (delay.pingPong) };
+    p.reverb = { on (reverb.on), asFloat (reverb.size), asFloat (reverb.decay), asFloat (reverb.damping),
+                 asFloat (reverb.preDelay), asFloat (reverb.mix) };
+    p.gain   = juce::Decibels::decibelsToGain (asFloat (gain));
     return p;
 }
 
@@ -251,6 +343,8 @@ void WavetableSynthProcessor::prepareToPlay (double sr, int samplesPerBlock)
     scratch.setSize (2, juce::jmax (1, samplesPerBlock));
     engine.setParams (readParameters());
     engine.prepare (sr);
+    effects.prepare (sr);
+    setLatencySamples (fx::Chain::latency);
     engine.setParams (readParameters());
 }
 
@@ -262,7 +356,11 @@ bool WavetableSynthProcessor::isBusesLayoutSupported (const BusesLayout& layouts
 
 double WavetableSynthProcessor::getTailLengthSeconds() const
 {
-    return asFloat (env[0].release);
+    const auto p = readEffects();
+    double tail = asFloat (env[0].release);
+    if (p.delay.on)  tail += p.delay.seconds * (1.0 + (p.delay.feedback > 0.01f ? std::log (0.001) / std::log (p.delay.feedback) : 0.0));
+    if (p.reverb.on) tail += p.reverb.decay + p.reverb.preDelayMs * 0.001;
+    return tail;
 }
 
 void WavetableSynthProcessor::handleMidi (const juce::MidiMessage& msg)
@@ -271,7 +369,7 @@ void WavetableSynthProcessor::handleMidi (const juce::MidiMessage& msg)
     else if (msg.isNoteOff())           engine.noteOff (msg.getNoteNumber());
     else if (msg.isPitchWheel())        engine.setPitchBend ((float) (msg.getPitchWheelValue() - 8192) / 8192.0f);
     else if (msg.isChannelPressure())   engine.setAftertouch ((float) msg.getChannelPressureValue() / 127.0f);
-    else if (msg.isAllSoundOff())       engine.reset();
+    else if (msg.isAllSoundOff())       reset();
     else if (msg.isAllNotesOff())       engine.releaseAll();
     else if (msg.isController())
     {
@@ -324,6 +422,7 @@ void WavetableSynthProcessor::processBlock (juce::AudioBuffer<float>& buffer, ju
         handleMidi (meta.getMessage());
     }
     renderUntil (numSamples);
+    effects.process (out.getWritePointer (0), out.getWritePointer (1), numSamples, readEffects());
 
     if (mono)
         for (int ch = 0; ch < 2; ++ch)
@@ -332,12 +431,10 @@ void WavetableSynthProcessor::processBlock (juce::AudioBuffer<float>& buffer, ju
 
 juce::AudioProcessorEditor* WavetableSynthProcessor::createEditor()
 {
-    auto* editor = new juce::GenericAudioProcessorEditor (*this);
-    editor->setResizable (true, true);
-    editor->setSize (560, 720);
-    return editor;
+    return new WavetableSynthEditor (*this);
 }
 
+//==============================================================================
 void WavetableSynthProcessor::getStateInformation (juce::MemoryBlock& destData)
 {
     if (auto xml = apvts.copyState().createXml())
@@ -346,15 +443,70 @@ void WavetableSynthProcessor::getStateInformation (juce::MemoryBlock& destData)
 
 void WavetableSynthProcessor::setStateInformation (const void* data, int size)
 {
-    auto xml = getXmlFromBinary (data, size);
-    if (xml == nullptr || ! xml->hasTagName (apvts.state.getType()))
-        return;
+    if (auto xml = getXmlFromBinary (data, size))
+        restoreState (*xml);
+}
 
-    // Un proyecto de una versión anterior no trae los mandos nuevos: esos van a su valor inicial.
+bool WavetableSynthProcessor::restoreState (const juce::XmlElement& xml)
+{
+    if (! xml.hasTagName (apvts.state.getType()))
+        return false;
+
+    // Lo guardado con una versión anterior no trae los mandos nuevos: esos van a su valor inicial.
+    setAllToDefault();
+    apvts.replaceState (juce::ValueTree::fromXml (xml));
+    return true;
+}
+
+void WavetableSynthProcessor::setAllToDefault()
+{
     for (auto* p : getParameters())
         p->setValueNotifyingHost (p->getDefaultValue());
+}
 
-    apvts.replaceState (juce::ValueTree::fromXml (*xml));
+//==============================================================================
+static const juce::Identifier presetNameId { "presetName" };
+
+juce::String WavetableSynthProcessor::getPresetName() const { return apvts.state.getProperty (presetNameId, "Init"); }
+void WavetableSynthProcessor::setPresetName (const juce::String& name) { apvts.state.setProperty (presetNameId, name, nullptr); }
+
+juce::File WavetableSynthProcessor::presetFolder()
+{
+    return juce::File::getSpecialLocation (juce::File::userDocumentsDirectory)
+               .getChildFile ("Wavetable Synth").getChildFile ("Presets");
+}
+
+void WavetableSynthProcessor::loadFactoryPreset (int index)
+{
+    const auto& presets = factoryPresets();
+    if (! juce::isPositiveAndBelow (index, (int) presets.size()))
+        return;
+
+    const auto& preset = presets[(size_t) index];
+    setAllToDefault();
+    for (const auto& [id, value] : preset.values)
+    {
+        auto* p = apvts.getParameter (id);
+        jassert (p != nullptr);
+        if (p != nullptr) p->setValueNotifyingHost (p->convertTo0to1 (value));
+    }
+    setPresetName (preset.name);
+}
+
+bool WavetableSynthProcessor::loadPresetFile (const juce::File& file)
+{
+    const auto xml = juce::parseXML (file);
+    if (xml == nullptr || ! restoreState (*xml))
+        return false;
+    setPresetName (file.getFileNameWithoutExtension());
+    return true;
+}
+
+bool WavetableSynthProcessor::savePresetFile (const juce::File& file)
+{
+    setPresetName (file.getFileNameWithoutExtension());
+    const auto xml = apvts.copyState().createXml();
+    return xml != nullptr && file.getParentDirectory().createDirectory().wasOk() && xml->writeTo (file);
 }
 
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter()

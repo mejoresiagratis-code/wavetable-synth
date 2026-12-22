@@ -13,12 +13,11 @@ Si no aparece: reinicia FL Studio y repite el paso 3.
 
 **Para actualizar:** cierra FL Studio, sustituye la carpeta `Wavetable Synth.vst3` por la nueva y vuelve a abrirlo.
 
-## Tres sonidos para probar
+## Presets
 
-Parte siempre de un canal nuevo de Wavetable Synth.
+La barra de arriba tiene los sonidos: pulsa el nombre para ver la lista por categorías, o `<` y `>` para ir de uno en uno.
 
-**Supersierra ancha:** A Position 0.67, A Unison 7, A Detune 0.4, A Width 1.
+- **Save** guarda el sonido actual como preset tuyo. Luego aparece en **My presets**.
+- **Folder** abre la carpeta de tus presets, por si quieres copiarlos o añadir los de otra persona.
 
-**Bajo con filtro:** A Position 0.67, Sub Level 0.6, Filter On, Cutoff 200 Hz, Resonance 0.4, Env 2 Amount 0.5, Voice Mode Mono, Glide 0.05.
-
-**Wobble:** A Wavetable Digital Spectrum, A Position 0.4, Filter On, Cutoff 500 Hz, Resonance 0.5, LFO 1 Tempo Sync activado, LFO 1 Division 1/8, Mod 1 Source LFO 1, Mod 1 Destination Filter Cutoff, Mod 1 Amount 0.4.
+Al elegir un preset se pierden los cambios del sonido anterior si no lo has guardado.
