@@ -16,10 +16,14 @@ namespace
 
     // Mismo orden que synth::ModSource y synth::ModDest.
     const juce::StringArray sourceNames { "None", "Env 1", "Env 2", "LFO 1", "LFO 2", "Velocity", "Mod Wheel",
-                                          "Note", "Aftertouch", "Random" };
+                                          "Note", "Aftertouch", "Random", "Macro 1", "Macro 2", "Macro 3", "Macro 4" };
     const juce::StringArray destNames { "None", "A Position", "B Position", "Pitch (all)", "A Pitch", "B Pitch",
                                         "A Level", "B Level", "A Pan", "B Pan", "A Detune", "B Detune", "Sub Level",
                                         "Noise Level", "Filter Cutoff", "Filter Resonance", "LFO 1 Rate", "LFO 2 Rate" };
+
+    const juce::StringArray rateNames { "1/1", "1/2", "1/4", "1/8", "1/16", "1/32", "1/4 dotted", "1/8 dotted", "1/16 dotted",
+                                        "1/4 triplet", "1/8 triplet", "1/16 triplet" };
+    constexpr double rateBeats[] { 4, 2, 1, 0.5, 0.25, 0.125, 1.5, 0.75, 0.375, 2.0 / 3.0, 1.0 / 3.0, 1.0 / 6.0 };
 
     int asInt (const std::atomic<float>* v) { return juce::roundToInt (v->load (std::memory_order_relaxed)); }
     float asFloat (const std::atomic<float>* v) { return v->load (std::memory_order_relaxed); }
@@ -30,6 +34,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout WavetableSynthProcessor::cre
     using namespace juce;
     jassert (sourceNames.size() == (int) synth::ModSource::count);
     jassert (destNames.size() == (int) synth::ModDest::count);
+    jassert (rateNames.size() == (int) std::size (rateBeats));
     jassert (divisionNames.size() == (int) std::size (divisionBeats));
 
     AudioProcessorValueTreeState::ParameterLayout layout;
@@ -60,6 +65,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout WavetableSynthProcessor::cre
 
     StringArray tables;
     for (int i = 0; i < WavetableBank::numTables; ++i) tables.add (WavetableBank::tableName (i));
+    tables.add ("User");
 
     // Los identificadores de la versión 0.1 (table, position, tune, gain, attack...) no se
     // cambian: así los proyectos guardados con ella siguen sonando.
@@ -143,6 +149,26 @@ juce::AudioProcessorValueTreeState::ParameterLayout WavetableSynthProcessor::cre
             addChoice (*g, id + "dst", name + " Destination", destNames, 0);
             addFloat  (*g, id + "amt", name + " Amount", bipolar, 0.0f);
         }
+        layout.add (std::move (g));
+    }
+    {
+        auto g = group ("macros", "Macros");
+        for (int i = 1; i <= synth::numMacros; ++i)
+            addFloat (*g, "mc" + String (i), "Macro " + String (i), unit, 0.0f);
+        layout.add (std::move (g));
+    }
+    {
+        auto g = group ("pattern", "Pattern");
+        addBool   (*g, "pt_on", "Pattern On", false);
+        addChoice (*g, "pt_mode", "Pattern Mode", { "Arp", "Pattern" }, 1);
+        addInt    (*g, "pt_slot", "Pattern Slot", 1, pattern::numSlots, 1);
+        addChoice (*g, "pt_rate", "Pattern Rate", rateNames, 4);
+        addChoice (*g, "pt_dir", "Arp Direction", { "Up", "Down", "Up-Down", "As Played", "Random", "Chord" }, 0);
+        addInt    (*g, "pt_oct", "Arp Octaves", 1, 4, 2);
+        addFloat  (*g, "pt_swing", "Pattern Swing", { 0.0f, 0.75f, 0.001f }, 0.0f);
+        addFloat  (*g, "pt_gate", "Pattern Gate", { 0.05f, 1.0f, 0.001f }, 0.8f);
+        addBool   (*g, "pt_hold", "Pattern Hold", false);
+        addBool   (*g, "pt_trig", "Pattern Restart on Note", true);
         layout.add (std::move (g));
     }
     {
@@ -257,6 +283,9 @@ void WavetableSynthProcessor::connectParameters()
     filterOn = get ("f_on");        filterType = get ("f_type");     cutoff = get ("f_cutoff");
     resonance = get ("f_reso");     drive = get ("f_drive");         keytrack = get ("f_key");
     filterEnv = get ("f_env");
+    for (size_t i = 0; i < macros.size(); ++i) macros[i] = get ("mc" + juce::String (i + 1));
+    pat = { get ("pt_on"), get ("pt_mode"), get ("pt_slot"), get ("pt_rate"), get ("pt_dir"), get ("pt_oct"),
+            get ("pt_swing"), get ("pt_gate"), get ("pt_hold"), get ("pt_trig") };
     voiceMode = get ("mode");       glide = get ("glide");           bendRange = get ("bend");
     gain = get ("gain");
 
@@ -276,7 +305,10 @@ synth::Params WavetableSynthProcessor::readParameters() const
     {
         const auto& s = osc[i];
         auto& d = p.osc[i];
-        d.table    = asInt (s.table);
+        // Si falta la tabla propia (por ejemplo, un preset a medio cargar), suena la primera de fábrica.
+        const int table = asInt (s.table);
+        d.table    = table < WavetableBank::numTables ? table : 0;
+        d.user     = table == userTableIndex && liveTables[i] != nullptr ? &liveTables[i]->wave : nullptr;
         d.position = asFloat (s.position);
         d.tune     = asFloat (s.tune);
         d.fine     = asFloat (s.fine);
@@ -312,11 +344,28 @@ synth::Params WavetableSynthProcessor::readParameters() const
     for (size_t i = 0; i < mod.size(); ++i)
         p.mod[i] = { (synth::ModSource) asInt (mod[i].source), (synth::ModDest) asInt (mod[i].dest), asFloat (mod[i].amount) };
 
+    for (size_t i = 0; i < macros.size(); ++i) p.macro[i] = asFloat (macros[i]);
+
     p.mode      = (synth::VoiceMode) asInt (voiceMode);
     p.glide     = asFloat (glide);
     p.bendRange = asFloat (bendRange);
     p.gain      = 1.0f;   // el volumen se aplica al final, después de los efectos
     p.bpm       = bpm;
+    return p;
+}
+
+pattern::Params WavetableSynthProcessor::readPattern() const
+{
+    pattern::Params p;
+    p.on        = asInt (pat.on) != 0;
+    p.mode      = (pattern::Mode) asInt (pat.mode);
+    p.direction = (pattern::Direction) asInt (pat.direction);
+    p.octaves   = asInt (pat.octaves);
+    p.stepBeats = rateBeats[asInt (pat.rate)];
+    p.swing     = asFloat (pat.swing);
+    p.gate      = asFloat (pat.gate);
+    p.hold      = asInt (pat.hold) != 0;
+    p.restart   = asInt (pat.restart) != 0;
     return p;
 }
 
@@ -341,6 +390,9 @@ fx::Params WavetableSynthProcessor::readEffects() const
 void WavetableSynthProcessor::prepareToPlay (double sr, int samplesPerBlock)
 {
     scratch.setSize (2, juce::jmax (1, samplesPerBlock));
+    takeEdits();
+    player.prepare (sr);
+    keyboard.reset();
     engine.setParams (readParameters());
     engine.prepare (sr);
     effects.prepare (sr);
@@ -365,17 +417,65 @@ double WavetableSynthProcessor::getTailLengthSeconds() const
 
 void WavetableSynthProcessor::handleMidi (const juce::MidiMessage& msg)
 {
-    if (msg.isNoteOn())                 engine.noteOn (msg.getNoteNumber(), msg.getFloatVelocity());
-    else if (msg.isNoteOff())           engine.noteOff (msg.getNoteNumber());
-    else if (msg.isPitchWheel())        engine.setPitchBend ((float) (msg.getPitchWheelValue() - 8192) / 8192.0f);
+    const bool patternOn = asInt (pat.on) != 0;
+    if (msg.isNoteOn())
+    {
+        if (patternOn) player.noteOn (msg.getNoteNumber(), msg.getFloatVelocity(), engine);
+        else           engine.noteOn (msg.getNoteNumber(), msg.getFloatVelocity());
+    }
+    else if (msg.isNoteOff())
+    {
+        if (patternOn) player.noteOff (msg.getNoteNumber(), engine);
+        else           engine.noteOff (msg.getNoteNumber());
+    }
+    else if (msg.isPitchWheel())
+    {
+        pitchWheel = juce::jlimit (-1.0f, 1.0f, (float) (msg.getPitchWheelValue() - 8192) / 8191.0f);
+        engine.setPitchBend (pitchWheel);
+    }
     else if (msg.isChannelPressure())   engine.setAftertouch ((float) msg.getChannelPressureValue() / 127.0f);
     else if (msg.isAllSoundOff())       reset();
-    else if (msg.isAllNotesOff())       engine.releaseAll();
+    else if (msg.isAllNotesOff())       releaseKeys();
     else if (msg.isController())
     {
-        if (msg.getControllerNumber() == 1)       engine.setModWheel ((float) msg.getControllerValue() / 127.0f);
-        else if (msg.getControllerNumber() == 64) engine.setSustainPedal (msg.getControllerValue() >= 64);
+        if (msg.getControllerNumber() == 1)
+        {
+            modWheel = (float) msg.getControllerValue() / 127.0f;
+            engine.setModWheel (modWheel);
+        }
+        else if (msg.getControllerNumber() == 64)
+        {
+            const bool down = msg.getControllerValue() >= 64;
+            player.setPedal (down, engine);
+            if (! patternOn) engine.setSustainPedal (down);
+        }
     }
+}
+
+void WavetableSynthProcessor::releaseKeys()
+{
+    player.releaseAll (engine);
+    engine.releaseAll();
+}
+
+void WavetableSynthProcessor::takeEdits()
+{
+    const juce::SpinLock::ScopedTryLockType lock (editLock);
+    if (! lock.isLocked()) return;
+    if (patternsChanged) { livePatterns = patterns; patternsChanged = false; }
+    for (size_t i = 0; i < 2; ++i)
+        if (tableChanged[i])
+        {
+            // La tabla vieja se queda en pendingTables, y la libera la ventana la próxima vez.
+            std::swap (liveTables[i], pendingTables[i]);
+            tableChanged[i] = false;
+        }
+}
+
+void WavetableSynthProcessor::moveWheel (bool pitch, float value)
+{
+    (pitch ? pitchWheel : modWheel) = value;
+    (pitch ? pitchMoved : modMoved) = true;
 }
 
 void WavetableSynthProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
@@ -396,8 +496,15 @@ void WavetableSynthProcessor::processBlock (juce::AudioBuffer<float>& buffer, ju
             if (info->getIsPlaying()) songPosition = info->getPpqPosition();
         }
 
+    takeEdits();
     engine.setParams (readParameters());
     if (songPosition) engine.setSongPosition (*songPosition);
+    player.setParams (readPattern(), livePatterns[(size_t) (asInt (pat.slot) - 1)], bpm, engine);
+    player.setSongPosition (songPosition.hasValue(), songPosition.orFallback (0.0), engine);
+
+    keyboard.processNextMidiBuffer (midi, 0, numSamples, true);
+    if (pitchMoved.exchange (false)) engine.setPitchBend (pitchWheel);
+    if (modMoved.exchange (false))   engine.setModWheel (modWheel);
 
     // Siempre se genera en estéreo; si la salida es mono, se mezclan los dos canales.
     const bool mono = numChannels == 1;
@@ -411,9 +518,12 @@ void WavetableSynthProcessor::processBlock (juce::AudioBuffer<float>& buffer, ju
     int done = 0;
     auto renderUntil = [&] (int end)
     {
-        if (end > done)
-            engine.render (out.getWritePointer (0, done), out.getWritePointer (1, done), end - done);
-        done = juce::jmax (done, end);
+        while (done < end)
+        {
+            const int n = player.advance (end - done, engine);
+            engine.render (out.getWritePointer (0, done), out.getWritePointer (1, done), n);
+            done += n;
+        }
     };
 
     for (const auto meta : midi)
@@ -422,6 +532,7 @@ void WavetableSynthProcessor::processBlock (juce::AudioBuffer<float>& buffer, ju
         handleMidi (meta.getMessage());
     }
     renderUntil (numSamples);
+    playingStep.store (player.playingStep(), std::memory_order_relaxed);
     effects.process (out.getWritePointer (0), out.getWritePointer (1), numSamples, readEffects());
 
     if (mono)
@@ -437,14 +548,33 @@ juce::AudioProcessorEditor* WavetableSynthProcessor::createEditor()
 //==============================================================================
 void WavetableSynthProcessor::getStateInformation (juce::MemoryBlock& destData)
 {
-    if (auto xml = apvts.copyState().createXml())
+    if (auto xml = createState().createXml())
+    {
+        if (windowWidth > 0) xml->setAttribute ("windowWidth", windowWidth);
         copyXmlToBinary (*xml, destData);
+    }
 }
 
 void WavetableSynthProcessor::setStateInformation (const void* data, int size)
 {
     if (auto xml = getXmlFromBinary (data, size))
-        restoreState (*xml);
+        if (restoreState (*xml))
+            windowWidth = xml->getIntAttribute ("windowWidth", windowWidth);
+}
+
+// Los mandos, más los patrones y las tablas propias que se usan.
+juce::ValueTree WavetableSynthProcessor::createState()
+{
+    auto state = apvts.copyState();
+    state.appendChild (patternsToTree (getPatterns()), nullptr);
+    for (int i = 0; i < 2; ++i)
+        if (const auto table = getUserTable (i); table != nullptr && asInt (osc[(size_t) i].table) == userTableIndex)
+        {
+            auto tree = tableToTree (*table);
+            tree.setProperty ("osc", i, nullptr);
+            state.appendChild (tree, nullptr);
+        }
+    return state;
 }
 
 bool WavetableSynthProcessor::restoreState (const juce::XmlElement& xml)
@@ -454,7 +584,21 @@ bool WavetableSynthProcessor::restoreState (const juce::XmlElement& xml)
 
     // Lo guardado con una versión anterior no trae los mandos nuevos: esos van a su valor inicial.
     setAllToDefault();
-    apvts.replaceState (juce::ValueTree::fromXml (xml));
+    auto state = juce::ValueTree::fromXml (xml);
+    state.removeProperty ("windowWidth", nullptr);
+    std::array<UserTable::Ptr, 2> tables;
+    auto bank8 = pattern::defaultBank();
+    for (int i = state.getNumChildren(); --i >= 0;)
+    {
+        const auto child = state.getChild (i);
+        if (child.hasType (patternsType)) bank8 = patternsFromTree (child);
+        else if (child.hasType (tableType)) tables[(size_t) juce::jlimit (0, 1, (int) child["osc"])] = tableFromTree (child);
+        else continue;
+        state.removeChild (i, nullptr);
+    }
+    for (int i = 0; i < 2; ++i) setUserTable (i, tables[(size_t) i]);
+    setPatterns (bank8);
+    apvts.replaceState (state);
     return true;
 }
 
@@ -463,6 +607,60 @@ void WavetableSynthProcessor::setAllToDefault()
     for (auto* p : getParameters())
         p->setValueNotifyingHost (p->getDefaultValue());
 }
+
+//==============================================================================
+pattern::Bank WavetableSynthProcessor::getPatterns() const
+{
+    const juce::SpinLock::ScopedLockType lock (editLock);
+    return patterns;
+}
+
+void WavetableSynthProcessor::setPattern (int slot, const pattern::Pattern& p)
+{
+    {
+        const juce::SpinLock::ScopedLockType lock (editLock);
+        auto& old = patterns[(size_t) slot];
+        if (old == p) return;
+        old = p;
+        patternsChanged = true;
+    }
+    markEdited();
+}
+
+void WavetableSynthProcessor::setPatterns (const pattern::Bank& all)
+{
+    const juce::SpinLock::ScopedLockType lock (editLock);
+    patterns = all;
+    patternsChanged = true;
+}
+
+UserTable::Ptr WavetableSynthProcessor::getUserTable (int oscillator) const
+{
+    const juce::SpinLock::ScopedLockType lock (editLock);
+    return userTables[(size_t) oscillator];
+}
+
+void WavetableSynthProcessor::setUserTable (int oscillator, UserTable::Ptr table)
+{
+    const auto i = (size_t) oscillator;
+    UserTable::Ptr old = table, oldPending = table;     // se liberan aquí, fuera del cerrojo
+    {
+        const juce::SpinLock::ScopedLockType lock (editLock);
+        std::swap (old, userTables[i]);
+        std::swap (oldPending, pendingTables[i]);
+        tableChanged[i] = true;
+    }
+    if (table != nullptr) markEdited();
+}
+
+// Avisa a FL Studio de que el proyecto tiene cambios sin guardar.
+void WavetableSynthProcessor::markEdited()
+{
+    updateHostDisplay (ChangeDetails().withNonParameterStateChanged (true));
+}
+
+juce::StringArray WavetableSynthProcessor::modSourceNames() { return sourceNames; }
+juce::StringArray WavetableSynthProcessor::modDestNames()   { return destNames; }
 
 //==============================================================================
 juce::String WavetableSynthProcessor::getPresetName() const { return apvts.state.getProperty (Preset::nameProperty, "Init"); }
@@ -487,6 +685,8 @@ void WavetableSynthProcessor::setCurrentPreset (const Preset& p)
 void WavetableSynthProcessor::loadFactoryValues (int index)
 {
     setAllToDefault();
+    setPatterns (pattern::defaultBank());
+    for (int i = 0; i < 2; ++i) setUserTable (i, nullptr);
     for (const auto& [id, value] : factoryPresets()[(size_t) index].values)
     {
         auto* p = apvts.getParameter (id);
@@ -514,7 +714,7 @@ bool WavetableSynthProcessor::loadPreset (const Preset& preset)
 bool WavetableSynthProcessor::savePreset (const juce::File& file, const PresetLibrary& library)
 {
     const auto preset = library.describe (file);
-    auto state = apvts.copyState();
+    auto state = createState();
     state.setProperty (Preset::nameProperty, preset.name, nullptr);
     state.setProperty (Preset::categoryProperty, preset.category, nullptr);
     state.setProperty (Preset::factoryProperty, false, nullptr);

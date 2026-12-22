@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(WavetableSynth VERSION 0.3.1)
+project(WavetableSynth VERSION 0.4.0)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -36,8 +36,18 @@ target_sources(WavetableSynth PRIVATE
     Source/PresetLibrary.cpp
     Source/PresetLibrary.h
     Source/PluginProcessor.h
+    Source/PatternPlayer.h
     Source/SynthEngine.h
-    Source/WavetableBank.h)
+    Source/UserWavetable.h
+    Source/WavetableBank.h
+    Source/WavetableFiles.cpp
+    Source/WavetableFiles.h)
+
+# Letra Archivo, con licencia abierta (Assets/Archivo-OFL.txt)
+juce_add_binary_data(Assets SOURCES
+    Assets/Archivo-Logo.ttf
+    Assets/Archivo-Medium.ttf
+    Assets/Archivo-SemiBold.ttf)
 
 target_compile_definitions(WavetableSynth PUBLIC
     JUCE_WEB_BROWSER=0
@@ -46,6 +56,7 @@ target_compile_definitions(WavetableSynth PUBLIC
 
 target_link_libraries(WavetableSynth
     PRIVATE
+        Assets
         juce::juce_audio_utils
     PUBLIC
         juce::juce_recommended_config_flags
@@ -56,6 +67,9 @@ enable_testing()
 
 add_executable(EngineTests Tests/EngineTests.cpp)
 add_test(NAME EngineTests COMMAND EngineTests)
+
+add_executable(PatternTests Tests/PatternTests.cpp)
+add_test(NAME PatternTests COMMAND PatternTests)
 
 add_executable(EffectsTests Tests/EffectsTests.cpp)
 add_test(NAME EffectsTests COMMAND EffectsTests)
