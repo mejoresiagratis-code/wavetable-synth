@@ -25,6 +25,8 @@ juce_add_plugin(WavetableSynth
     PRODUCT_NAME "Wavetable Synth")
 
 target_sources(WavetableSynth PRIVATE
+    Source/Controls.cpp
+    Source/Controls.h
     Source/Effects.h
     Source/FactoryPresets.cpp
     Source/FactoryPresets.h
@@ -36,7 +38,14 @@ target_sources(WavetableSynth PRIVATE
     Source/PresetLibrary.cpp
     Source/PresetLibrary.h
     Source/PluginProcessor.h
+    Source/Look.cpp
+    Source/Look.h
+    Source/OtherPages.cpp
+    Source/Pages.h
+    Source/PatternPage.cpp
     Source/PatternPlayer.h
+    Source/SoundPage.cpp
+    Source/WavetablePage.cpp
     Source/SynthEngine.h
     Source/UserWavetable.h
     Source/WavetableBank.h
@@ -75,7 +84,7 @@ add_executable(EffectsTests Tests/EffectsTests.cpp)
 add_test(NAME EffectsTests COMMAND EffectsTests)
 
 juce_add_console_app(PluginTests)
-target_sources(PluginTests PRIVATE Tests/PluginTests.cpp)
+target_sources(PluginTests PRIVATE Tests/PluginTests.cpp Tests/UiTests.cpp)
 target_include_directories(PluginTests PRIVATE
     $<TARGET_PROPERTY:WavetableSynth,INCLUDE_DIRECTORIES>)
 target_compile_definitions(PluginTests PRIVATE

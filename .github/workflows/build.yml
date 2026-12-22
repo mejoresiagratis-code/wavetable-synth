@@ -5,6 +5,9 @@ on:
   pull_request:
   workflow_dispatch:
 
+env:
+  VERSION: 0.4.0
+
 jobs:
   build-windows:
     runs-on: windows-latest
@@ -36,10 +39,29 @@ jobs:
           New-Item -ItemType Directory -Force dist | Out-Null
           Copy-Item -Recurse "build/WavetableSynth_artefacts/Release/VST3/Wavetable Synth.vst3" "dist/Wavetable Synth.vst3"
           Copy-Item INSTALAR.md dist/INSTALAR.md
+          Copy-Item Assets/Archivo-OFL.txt dist/Archivo-OFL.txt
+          if (-not (Select-String -Quiet -SimpleMatch "VERSION $env:VERSION)" CMakeLists.txt)) { throw "La version no coincide con CMakeLists.txt" }
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup --no-progress -y }
+          & $iscc "/DVersion=$env:VERSION" Installer/WavetableSynth.iss
+          if ($LASTEXITCODE -ne 0) { exit 1 }
           Get-ChildItem -Recurse -File dist | Get-FileHash -Algorithm SHA256 | Format-List Path, Hash
+
+      # Instala, compara el plugin con el compilado, y desinstala.
+      - name: Test installer
+        shell: pwsh
+        run: |
+          $inside = "Contents/x86_64-win/Wavetable Synth.vst3"
+          $installed = "$env:CommonProgramFiles/VST3/Wavetable Synth.vst3"
+          $p = Start-Process -Wait -PassThru "dist/WavetableSynth-$env:VERSION-Setup.exe" -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART"
+          if ($p.ExitCode -ne 0) { throw "El instalador ha fallado: $($p.ExitCode)" }
+          if ((Get-FileHash "$installed/$inside").Hash -ne (Get-FileHash "dist/Wavetable Synth.vst3/$inside").Hash) { throw "El plugin instalado no es el compilado" }
+          $p = Start-Process -Wait -PassThru "$env:ProgramFiles/Wavetable Synth/unins000.exe" -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART"
+          Start-Sleep 5
+          if (Test-Path "$installed/$inside") { throw "Al desinstalar queda el plugin" }
 
       - name: Upload VST3
         uses: actions/upload-artifact@v4
         with:
-          name: WavetableSynth-0.3.1-Windows
+          name: WavetableSynth-${{ env.VERSION }}-Windows
           path: dist/

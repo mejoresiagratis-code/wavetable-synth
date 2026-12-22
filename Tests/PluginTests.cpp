@@ -182,6 +182,128 @@ static void testLibrary (WavetableSynthProcessor& a, WavetableSynthProcessor& b)
     root.deleteRecursively();
 }
 
+void testUi (WavetableSynthProcessor&, WavetableSynthEditor&, void (*check) (bool, const juce::String&));   // UiTests.cpp
+
+static void savePictures (WavetableSynthProcessor& p, WavetableSynthEditor& editor, const juce::File& folder)
+{
+    folder.createDirectory();
+    auto picture = [&] (const juce::String& name)
+    {
+        for (int i = 0; i < 3; ++i) editor.timerCallback();
+        const auto file = folder.getChildFile (name + ".png");
+        file.deleteFile();
+        juce::FileOutputStream out (file);
+        juce::PNGImageFormat().writeImageToStream (editor.createComponentSnapshot (editor.getLocalBounds(), true, 1.5f), out);
+    };
+    editor.setSize (1280, 800);
+    for (int i = 0; i < (int) factoryPresets().size(); ++i)
+        if (juce::String (factoryPresets()[(size_t) i].name) == "Wobble Machine") p.loadPreset ({ "Bass", "Wobble Machine", i, {} });
+    set (p, "pt_on", 1.0f);
+    using Screen = WavetableSynthEditor::Screen;
+    editor.showScreen (Screen::sound);      picture ("1-sound");
+    editor.showScreen (Screen::effects);    picture ("2-effects");
+    editor.showScreen (Screen::matrix);     picture ("3-matrix");
+    editor.showScreen (Screen::patterns);   picture ("4-patterns");
+    editor.showScreen (Screen::wavetables); picture ("5-wavetables");
+    editor.showBrowser (true);              picture ("6-presets");
+    editor.setSize (800, 500);
+    editor.showScreen (Screen::sound);      picture ("7-small");
+}
+
+// Los patrones y las tablas propias: suenan, y se guardan con el proyecto y con el preset.
+static void testPatternsAndTables (WavetableSynthProcessor& unused)
+{
+    juce::ignoreUnused (unused);
+    WavetableSynthProcessor a, b;
+    auto pattern = pattern::Pattern();
+    pattern.steps = 7;
+    pattern.step[2] = { true, -5, 0.635f, 0.333f, true };
+    a.setPattern (3, pattern);
+    set (a, "pt_slot", 4.0f); set (a, "mc2", 0.4f);
+
+    auto table = std::make_shared<UserTable>();
+    table->name = "Mi onda";
+    juce::Random random (5);
+    for (int f = 0; f < UserWavetable::frames; ++f)
+    {
+        UserWavetable::Shape s;
+        const int harmonic = 1 + f % 5;
+        for (size_t i = 0; i < s.size(); ++i) s[i] = 0.8f * (float) std::sin (juce::MathConstants<double>::twoPi * harmonic * (double) i / UserWavetable::size) + 0.02f * random.nextFloat();
+        table->wave.setShape (f, s);
+    }
+    a.setUserTable (1, table);
+    set (a, "b_table", (float) WavetableSynthProcessor::userTableIndex);
+
+    juce::MemoryBlock state;
+    a.getStateInformation (state);
+    b.setStateInformation (state.getData(), (int) state.getSize());
+    const auto bank = b.getPatterns();
+    const auto& step = bank[3].step[2];
+    check (bank[3].steps == 7 && step.on && step.pitch == -5 && std::abs (step.velocity - 0.635f) < 0.001f && std::abs (step.length - 0.333f) < 0.001f
+           && step.tie && bank[0] == pattern::defaultBank()[0] && value (b, "pt_slot") == 4.0f && std::abs (value (b, "mc2") - 0.4f) < 0.001f, "Los patrones se guardan con el proyecto");
+
+    auto difference = [] (const UserTable& x, const UserTable& y)
+    {
+        float worst = 0.0f;
+        for (int f = 0; f < UserWavetable::frames; ++f)
+            for (size_t i = 0; i < x.wave.shape (f).size(); ++i) worst = juce::jmax (worst, std::abs (x.wave.shape (f)[i] - y.wave.shape (f)[i]));
+        return worst;
+    };
+    const auto back = b.getUserTable (1);
+    check (back != nullptr && back->name == "Mi onda" && difference (*table, *back) < 1.0e-4f && b.getUserTable (0) == nullptr,
+           "La wavetable propia se guarda con el proyecto (" + juce::String (state.getSize() / 1024) + " KB)");
+
+    const auto file = juce::File::getSpecialLocation (juce::File::tempDirectory).getNonexistentChildFile ("onda", ".wav");
+    const bool saved = WavetableFiles::save (*table, file);
+    const auto loaded = WavetableFiles::load (file);
+    // Al abrir se iguala el volumen, así que se compara la forma.
+    float scale = 0.0f, peak = 0.0f, worst = 0.0f;
+    if (loaded != nullptr)
+    {
+        for (int f = 0; f < UserWavetable::frames; ++f) for (float x : table->wave.shape (f)) peak = juce::jmax (peak, std::abs (x));
+        scale = 0.9f / peak;
+        for (int f = 0; f < UserWavetable::frames; ++f)
+            for (size_t i = 0; i < loaded->wave.shape (f).size(); ++i) worst = juce::jmax (worst, std::abs (loaded->wave.shape (f)[i] - table->wave.shape (f)[i] * scale));
+    }
+    check (saved && loaded != nullptr && worst < 1.0e-4f, "La wavetable se guarda y se abre como WAV");
+    file.replaceWithText ("no es un wav");
+    check (WavetableFiles::load (file) == nullptr, "Un WAV malo no se abre");
+    file.deleteFile();
+
+    // La misma tabla, de fábrica y como copia propia, tiene que sonar igual.
+    WavetableSynthProcessor c, d;
+    set (c, "position", 0.7f); set (d, "position", 0.7f);
+    d.setUserTable (0, WavetableFiles::fromFactory (d.getBank(), 0));
+    set (d, "table", (float) WavetableSynthProcessor::userTableIndex);
+    double gap = 0;
+    juce::AudioBuffer<float> x (2, 256), y (2, 256);
+    for (auto* p : { &c, &d }) { p->setPlayConfigDetails (0, 2, 48000.0, 256); p->prepareToPlay (48000.0, 256); }
+    for (int i = 0; i < 100; ++i)
+    {
+        juce::MidiBuffer m1, m2;
+        if (i % 20 == 0) { m1.addEvent (juce::MidiMessage::noteOn (1, 40 + i / 2, 0.9f), 0); m2 = m1; }
+        c.processBlock (x, m1); d.processBlock (y, m2);
+        for (int k = 0; k < 256; ++k) gap = juce::jmax (gap, (double) std::abs (x.getSample (0, k) - y.getSample (0, k)));
+    }
+    check (gap < 1.0e-3 && x.getMagnitude (0, 256) > 0.05f, "Una copia de una tabla suena igual que la original, " + juce::String (gap, 6));
+
+    // El patrón arranca con la nota y calla al soltarla.
+    WavetableSynthProcessor e;
+    set (e, "pt_on", 1.0f); set (e, "release", 0.01f);
+    e.setPlayConfigDetails (0, 2, 48000.0, 256); e.prepareToPlay (48000.0, 256);
+    int sounding = 0; bool stepsSeen = false;
+    for (int i = 0; i < 400; ++i)
+    {
+        juce::MidiBuffer m;
+        if (i == 0)   m.addEvent (juce::MidiMessage::noteOn (1, 48, 0.9f), 0);
+        if (i == 300) m.addEvent (juce::MidiMessage::noteOff (1, 48), 0);
+        e.processBlock (x, m);
+        sounding += i < 300 && x.getMagnitude (0, 256) > 0.02f ? 1 : 0;
+        stepsSeen = stepsSeen || e.getPlayingStep() == 5;
+    }
+    check (sounding > 60 && sounding < 220 && stepsSeen && x.getMagnitude (0, 256) < 1.0e-4f && e.getPlayingStep() == -1, "El patron toca por pasos y para al soltar");
+}
+
 int main (int argc, char** argv)
 {
     juce::ScopedJuceInitialiser_GUI init;
@@ -223,17 +345,11 @@ int main (int argc, char** argv)
 
     std::unique_ptr<juce::AudioProcessorEditor> editor (b.createEditor());
     check (editor != nullptr && editor->getWidth() > 0, "Se crea la ventana");
+    if (editor != nullptr) testUi (b, dynamic_cast<WavetableSynthEditor&> (*editor), check);
+    testPatternsAndTables (a);
 
-    // Con la ruta de un archivo como argumento, guarda una imagen de la ventana.
-    if (argc > 1 && editor != nullptr)
-    {
-        const juce::File image { juce::String (argv[1]) };
-        image.deleteFile();
-        juce::FileOutputStream out { image };
-        if (argc > 2)
-            dynamic_cast<WavetableSynthEditor&> (*editor).showBrowser (true);   // con un segundo argumento, la lista
-        juce::PNGImageFormat().writeImageToStream (editor->createComponentSnapshot (editor->getLocalBounds()), out);
-    }
+    // Con una carpeta como argumento, guarda una imagen de cada pantalla.
+    if (argc > 1 && editor != nullptr) savePictures (b, dynamic_cast<WavetableSynthEditor&> (*editor), juce::File (juce::String (argv[1])));
 
     return failures == 0 ? 0 : 1;
 }
