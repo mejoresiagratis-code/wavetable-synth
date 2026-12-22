@@ -30,7 +30,7 @@ namespace
 
         struct Back : Live
         {
-            explicit Back (WaveView& v) : Live (v.ui), view (v) {}
+            Back (Ui& u, WaveView& v) : Live (u), view (v) {}
             using Live::watch;
             void paint (juce::Graphics& g) override { view.draw (g, false); }
             WaveView& view;
@@ -95,7 +95,7 @@ namespace
 
         int osc;
         juce::String table, position;
-        Back back { *this };
+        Back back { ui, *this };
     };
 
     // Respuesta real del filtro. Se arrastra: a los lados mueve el corte, y arriba o abajo la resonancia.
