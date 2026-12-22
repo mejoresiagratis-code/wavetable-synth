@@ -75,9 +75,44 @@ Ui::Mod Ui::modulation (int dest) const
         if (const int source = intValue (row (i, "src")); source > 0 && intValue (row (i, "dst")) == dest)
         {
             m.amount += value (row (i, "amt"));
+            m.swings = m.swings || source == (int) synth::ModSource::lfo1 || source == (int) synth::ModSource::lfo2
+                                || source == (int) synth::ModSource::random;
             if (m.source == 0) m.source = source;
         }
     return m;
+}
+
+float Ui::modulatedPosition (const juce::String& id, int dest, float mod) const
+{
+    using D = synth::ModDest;
+    const auto d = (D) dest;
+    float v = value (id);
+    if (d == D::cutoff)                               v *= std::exp2 (7.0f * mod);
+    else if (d == D::lfo1Rate || d == D::lfo2Rate)    v *= std::exp2 (4.0f * juce::jlimit (-2.0f, 2.0f, mod));
+    else                                              v += mod;
+    const auto& range = param (id).getNormalisableRange();
+    return range.convertTo0to1 (juce::jlimit (range.start, range.end, v));
+}
+
+float Ui::livePosition (const juce::String& id, int dest) const
+{
+    if (const auto m = synth.getMonitor(); dest > 0 && m.active) return modulatedPosition (id, dest, m.mod[(size_t) dest]);
+    return param (id).getValue();
+}
+
+ModRange modRange (const Ui& ui, const juce::String& id, int dest, float position)
+{
+    using D = synth::ModDest;
+    const auto m = ui.modulation (dest);
+    if (m.source == 0 || m.amount == 0.0f) return {};
+    const bool pitch = dest == (int) D::pitchA || dest == (int) D::pitchB;
+    const float amount = pitch ? m.amount * std::abs (m.amount) * 24.0f : m.amount;     // como en el motor
+    ModRange r;
+    r.source = m.source;
+    r.to = ui.modulatedPosition (id, dest, amount);
+    r.from = m.swings ? ui.modulatedPosition (id, dest, -amount) : position;
+    if (ui.synth.getMonitor().active) r.live = ui.livePosition (id, dest);
+    return r;
 }
 
 int Ui::rowsUsing (int source) const
@@ -185,6 +220,7 @@ ParamControl::ParamControl (Ui& u, const juce::String& i, const juce::String& na
     {
         watch ([this] { const auto m = ui.modulation (modDest); return (double) m.amount * 1000.0 + m.source; });
         watch ([this] { return isDropTarget() ? 1.0 : 0.0; });
+        watch ([this] { return ui.modulation (modDest).source == 0 ? -1.0 : ! ui.synth.getMonitor().active ? -2.0 : (double) ui.livePosition (id, modDest); });
     }
 }
 
@@ -234,9 +270,8 @@ Knob::Knob (Ui& u, const juce::String& i, const juce::String& name, juce::Colour
 
 void Knob::paint (juce::Graphics& g)
 {
-    const auto m = ui.modulation (modDest);
     drawKnob (g, { (float) (width - size) * 0.5f, 0.0f, (float) size, (float) size }, proportion(),
-              bipolar ? parameter.convertTo0to1 (0.0f) : 0.0f, colour, m.amount, m.source, isDropTarget(), source (ui.dragSource));
+              bipolar ? parameter.convertTo0to1 (0.0f) : 0.0f, colour, modRange (ui, id, modDest, proportion()), isDropTarget(), source (ui.dragSource));
     drawKnobText (g, getLocalBounds().toFloat().withTrimmedTop ((float) size + 1.0f), label, Ui::format (id, ui.value (id)));
 }
 
@@ -247,7 +282,7 @@ void drawKnobText (juce::Graphics& g, juce::Rectangle<float> area, const juce::S
 }
 
 void drawKnob (juce::Graphics& g, juce::Rectangle<float> box, float n, float zero, juce::Colour colour,
-               float modAmount, int modSource, bool highlighted, juce::Colour highlight)
+               const ModRange& mod, bool highlighted, juce::Colour highlight)
 {
     const float k = box.getWidth() / 48.0f;
     auto stroke = [k] (float w) { return juce::PathStrokeType (w * k, juce::PathStrokeType::curved, juce::PathStrokeType::rounded); };
@@ -256,10 +291,16 @@ void drawKnob (juce::Graphics& g, juce::Rectangle<float> box, float n, float zer
     g.strokePath (arc (box, 19.0f, 0.0f, 1.0f), stroke (3.4f));
     g.setColour (colour);
     g.strokePath (arc (box, 19.0f, zero, n), stroke (3.4f));
-    if (modAmount != 0.0f)
+    if (mod.source != 0)
     {
-        g.setColour (source (modSource));
-        g.strokePath (arc (box, 22.5f, n, juce::jlimit (0.0f, 1.0f, n + modAmount)), stroke (2.4f));
+        g.setColour (source (mod.source));
+        g.strokePath (arc (box, 22.5f, juce::jmin (mod.from, mod.to), juce::jmax (mod.from, mod.to)), stroke (2.4f));
+        if (mod.live >= 0.0f)
+        {
+            const float at = juce::degreesToRadians (-135.0f + 270.0f * mod.live);
+            g.setColour (ink);
+            g.fillEllipse (juce::Rectangle<float> (6.5f * k, 6.5f * k).withCentre (box.getCentre().getPointOnCircumference (22.5f * k, at)));
+        }
     }
 
     const auto cap = box.withSizeKeepingCentre (30.0f * k, 30.0f * k);
@@ -319,11 +360,11 @@ void Slider::paint (juce::Graphics& g)
     if (bipolar) g.fillRect (juce::Rectangle<float>::leftTopRightBottom (x (juce::jmin (0.5f, n)), b.getY(), x (juce::jmax (0.5f, n)), b.getBottom()));
     else         g.fillRoundedRectangle (whole.withRight (x (n)), 3.0f);
 
-    if (const auto m = ui.modulation (modDest); m.amount != 0.0f)
+    const auto mod = modRange (ui, id, modDest, n);
+    if (mod.source != 0)
     {
-        const float to = juce::jlimit (0.0f, 1.0f, n + m.amount * (id == "f_cutoff" ? 0.7f : 1.0f));
-        g.setColour (source (m.source));
-        g.fillRect (juce::Rectangle<float>::leftTopRightBottom (x (juce::jmin (n, to)), b.getY(), x (juce::jmax (n, to)), b.getBottom()));
+        g.setColour (source (mod.source));
+        g.fillRect (juce::Rectangle<float>::leftTopRightBottom (x (juce::jmin (mod.from, mod.to)), b.getY(), x (juce::jmax (mod.from, mod.to)), b.getBottom()));
     }
 
     const auto thumb = juce::Rectangle<float> (12.0f, 22.0f).withCentre ({ x (n), b.getCentreY() });
@@ -331,6 +372,14 @@ void Slider::paint (juce::Graphics& g)
     g.fillRoundedRectangle (thumb.expanded (3.0f), 3.0f);
     g.setColour (ink);
     g.fillRoundedRectangle (thumb, 2.0f);
+    if (mod.live >= 0.0f)
+    {
+        const auto dot = juce::Rectangle<float> (9.0f, 9.0f).withCentre ({ x (mod.live), b.getCentreY() });
+        g.setColour (stage);
+        g.fillEllipse (dot.expanded (1.5f));
+        g.setColour (source (mod.source));
+        g.fillEllipse (dot);
+    }
 
     const auto shown = Ui::format (id, ui.value (id));
     auto r = getLocalBounds().toFloat();
@@ -518,6 +567,9 @@ void SourceChip::mouseUp (const juce::MouseEvent& e)
     if (ui.dragSource != 0)
     {
         if (ui.dropTarget != nullptr) ui.assign (source, ui.dropTarget->modDest);
+        else if (ui.showMessage != nullptr)
+            for (auto* c = ui.canvas->getComponentAt (e.getEventRelativeTo (ui.canvas).getPosition()); c != nullptr; c = c->getParentComponent())
+                if (dynamic_cast<ParamControl*> (c) != nullptr) { ui.showMessage ("This knob can't be modulated yet. Matrix lists the ones that can."); break; }
         ui.dragSource = 0;
         ui.dropTarget = nullptr;
         ui.canvas->repaint();

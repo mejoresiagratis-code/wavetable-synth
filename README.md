@@ -2,7 +2,7 @@
 
 Sintetizador wavetable gratuito (VST3, Windows, FL Studio 23+) hecho con C++ y JUCE.
 
-**Estado: paso 4 (versión 0.4.0)**, interfaz propia, patterns, editor de wavetables e instalador.
+**Estado: paso 4 (versión 0.4.1)**, interfaz propia, patterns, editor de wavetables e instalador.
 
 - 2 osciladores wavetable con morphing, unison de hasta 16 voces, detune, anchura, panorama y afinación
 - Sub oscilador (4 formas) y ruido con color
@@ -18,7 +18,7 @@ Sintetizador wavetable gratuito (VST3, Windows, FL Studio 23+) hecho con C++ y J
 Todo el código y las wavetables son originales. No se usa código, nombres, logo ni wavetables de ningún otro sintetizador comercial.
 
 ## Compilar
-La compilación es automática con GitHub Actions: en la pestaña **Actions**, abre la última ejecución y descarga el artefacto `WavetableSynth-0.4.0-Windows`. Instrucciones de instalación en [INSTALAR.md](INSTALAR.md).
+La compilación es automática con GitHub Actions: en la pestaña **Actions**, abre la última ejecución y descarga el artefacto `WavetableSynth-0.4.1-Windows`. Instrucciones de instalación en [INSTALAR.md](INSTALAR.md).
 
 Local (Windows, con CMake y Visual Studio): `cmake -B build -A x64` y `cmake --build build --config Release`.
 

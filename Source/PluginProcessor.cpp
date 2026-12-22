@@ -478,6 +478,39 @@ void WavetableSynthProcessor::moveWheel (bool pitch, float value)
     (pitch ? pitchMoved : modMoved) = true;
 }
 
+void WavetableSynthProcessor::publishMonitor()
+{
+    const auto m = engine.monitor();
+    constexpr auto order = std::memory_order_relaxed;
+    shown.active.store (m.active, order);
+    for (size_t i = 0; i < m.mod.size(); ++i) shown.mod[i].store (m.mod[i], order);
+    for (size_t i = 0; i < m.lfoPhase.size(); ++i)
+    {
+        shown.lfoPhase[i].store (m.lfoPhase[i], order);
+        shown.lfoValue[i].store (m.lfoValue[i], order);
+    }
+    shown.cutoffHz.store (m.cutoffHz, order);
+    shown.resonance.store (m.resonance, order);
+}
+
+synth::Monitor WavetableSynthProcessor::getMonitor() const
+{
+    synth::Monitor m;
+    constexpr auto order = std::memory_order_relaxed;
+    m.active = shown.active.load (order);
+    for (size_t i = 0; i < m.mod.size(); ++i) m.mod[i] = shown.mod[i].load (order);
+    for (size_t i = 0; i < m.lfoPhase.size(); ++i)
+    {
+        m.lfoPhase[i] = shown.lfoPhase[i].load (order);
+        m.lfoValue[i] = shown.lfoValue[i].load (order);
+    }
+    m.cutoffHz = shown.cutoffHz.load (order);
+    m.resonance = shown.resonance.load (order);
+    return m;
+}
+
+float WavetableSynthProcessor::divisionLength (int division) { return divisionBeats[juce::jlimit (0, (int) std::size (divisionBeats) - 1, division)]; }
+
 void WavetableSynthProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
 {
     juce::ScopedNoDenormals noDenormals;
@@ -533,6 +566,7 @@ void WavetableSynthProcessor::processBlock (juce::AudioBuffer<float>& buffer, ju
     }
     renderUntil (numSamples);
     playingStep.store (player.playingStep(), std::memory_order_relaxed);
+    publishMonitor();
     effects.process (out.getWritePointer (0), out.getWritePointer (1), numSamples, readEffects());
 
     if (mono)

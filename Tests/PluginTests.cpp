@@ -202,6 +202,18 @@ static void savePictures (WavetableSynthProcessor& p, WavetableSynthEditor& edit
     set (p, "pt_on", 1.0f);
     using Screen = WavetableSynthEditor::Screen;
     editor.showScreen (Screen::sound);      picture ("1-sound");
+    {
+        set (p, "pt_on", 0.0f);
+        p.setPlayConfigDetails (0, 2, 48000.0, 256);
+        p.prepareToPlay (48000.0, 256);
+        juce::AudioBuffer<float> audio (2, 256);
+        juce::MidiBuffer note;
+        note.addEvent (juce::MidiMessage::noteOn (1, 48, 0.9f), 0);
+        for (int i = 0; i < 58; ++i) { p.processBlock (audio, note); note.clear(); }
+        picture ("1-sound-playing");
+        p.prepareToPlay (48000.0, 256);
+        set (p, "pt_on", 1.0f);
+    }
     editor.showScreen (Screen::effects);    picture ("2-effects");
     editor.showScreen (Screen::matrix);     picture ("3-matrix");
     editor.showScreen (Screen::patterns);   picture ("4-patterns");
@@ -287,6 +299,34 @@ static void testPatternsAndTables (WavetableSynthProcessor& unused)
         for (int k = 0; k < 256; ++k) gap = juce::jmax (gap, (double) std::abs (x.getSample (0, k) - y.getSample (0, k)));
     }
     check (gap < 1.0e-3 && x.getMagnitude (0, 256) > 0.05f, "Una copia de una tabla suena igual que la original, " + juce::String (gap, 6));
+
+    // LFO 1 se oye en los 17 destinos.
+    juce::StringArray silent;
+    const auto names = WavetableSynthProcessor::modDestNames();
+    for (int dest = 1; dest < names.size(); ++dest)
+    {
+        WavetableSynthProcessor still, moved;
+        double change = 0;
+        for (auto* q : { &still, &moved })
+        {
+            for (auto [id, v] : { std::pair { "position", 0.5f }, { "b_position", 0.5f }, { "a_unison", 4.0f }, { "b_unison", 4.0f }, { "a_level", 0.5f }, { "b_level", 0.5f },
+                                  { "sub_level", 0.4f }, { "noise_level", 0.0f }, { "f_on", 1.0f }, { "f_cutoff", 900.0f }, { "f_reso", 0.4f }, { "m2_src", 4.0f }, { "m2_dst", 14.0f }, { "m2_amt", 0.3f } })
+                set (*q, id, v);
+            // LFO 1 no puede cambiar su propia velocidad sin que se oiga en otro sitio
+            if (dest == 16) { set (*q, "m3_src", 3.0f); set (*q, "m3_dst", 14.0f); set (*q, "m3_amt", 0.3f); }
+            q->setPlayConfigDetails (0, 2, 48000.0, 256); q->prepareToPlay (48000.0, 256);
+        }
+        set (moved, "m1_src", 3.0f); set (moved, "m1_dst", (float) dest); set (moved, "m1_amt", 0.3f);
+        for (int i = 0; i < 90; ++i)
+        {
+            juce::MidiBuffer m1, m2;
+            if (i == 0) { m1.addEvent (juce::MidiMessage::noteOn (1, 48, 0.9f), 0); m2 = m1; }
+            still.processBlock (x, m1); moved.processBlock (y, m2);
+            for (int k = 0; k < 256; ++k) change = juce::jmax (change, (double) std::abs (x.getSample (0, k) - y.getSample (0, k)));
+        }
+        if (change < 0.01) silent.add (names[dest]);
+    }
+    check (silent.isEmpty(), "LFO 1 se oye en todos los destinos" + (silent.isEmpty() ? juce::String() : ": falta " + silent.joinIntoString (", ")));
 
     // El patrón arranca con la nota y calla al soltarla.
     WavetableSynthProcessor e;

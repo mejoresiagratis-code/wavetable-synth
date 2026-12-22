@@ -1,5 +1,6 @@
 // Pruebas de la ventana: se usa el ratón como lo haría una persona, sobre las medidas de la maqueta.
 #include "../Source/PluginEditor.h"
+#include "../Source/FactoryPresets.h"
 
 using Screen = WavetableSynthEditor::Screen;
 
@@ -85,6 +86,64 @@ void testUi (WavetableSynthProcessor& p, WavetableSynthEditor& editor, void (*ch
     for (int i = 0; i < 40; ++i) { juce::MidiBuffer m; p.processBlock (audio, m); peak = juce::jmax (peak, audio.getMagnitude (0, 256)); }
     keys->mouseUp (Mouse::event (*keys, at, at, false));
     check (peak > 0.01f, "El teclado de la ventana suena");
+
+    // Lo modulado se ve moverse mientras suena, y se para al soltar.
+    {
+        p.loadPreset ({ "Basic", "Init", 0, {} });
+        mouse.drag ({ 480, 395 }, { 462, 314 });          // LFO 1 a Pan
+        mouse.drag ({ 480, 395 }, { 350, 277 });          // y a Position
+        p.apvts.getParameter ("position")->setValueNotifyingHost (0.5f);
+        const juce::Rectangle<float> wave { 146, 88, 407, 172 }, slider { 146, 260, 407, 34 }, pan { 440, 294, 44, 44 }, lfo { 433, 412, 415, 98 };
+        auto picture = [&] (juce::Rectangle<float> area)
+        {
+            update();
+            return editor.createComponentSnapshot ((area * 1.25f).toNearestInt());
+        };
+        auto differ = [] (const juce::Image& x, const juce::Image& y)
+        {
+            for (int j = 0; j < x.getHeight(); ++j) for (int i = 0; i < x.getWidth(); ++i) if (x.getPixelAt (i, j) != y.getPixelAt (i, j)) return true;
+            return false;
+        };
+        auto play = [&] (int blocks, const juce::MidiMessage* message)
+        {
+            for (int i = 0; i < blocks; ++i) { juce::MidiBuffer m; if (i == 0 && message != nullptr) m.addEvent (*message, 0); p.processBlock (audio, m); }
+        };
+        const auto on = juce::MidiMessage::noteOn (1, 60, 0.9f), off = juce::MidiMessage::noteOff (1, 60);
+        for (auto [area, name] : { std::pair { wave, "la onda" }, { slider, "Position" }, { pan, "el mando Pan" }, { lfo, "el dibujo del LFO" } })
+        {
+            const auto still = picture (area);
+            play (20, &on);  const auto first = picture (area);
+            play (24, nullptr); const auto second = picture (area);
+            play (400, &off); const auto after = picture (area);
+            check (differ (first, second) && differ (still, first) && ! differ (still, after), juce::String ("Con una nota, el LFO mueve ") + name + " en pantalla, y al soltar vuelve");
+        }
+        auto set = [&] (const char* id, float v) { auto* q = p.apvts.getParameter (id); q->setValueNotifyingHost (q->convertTo0to1 (v)); };
+        const auto slow = picture (lfo);
+        set ("l1_rate", 6.0f);
+        check (differ (slow, picture (lfo)), "El dibujo del LFO cambia con su velocidad");
+
+        // Al pasar de un preset a otro, la ventana queda igual que una recién abierta.
+        int stale = 0, sameLfo = 0;
+        juce::Image last;
+        const auto& list = factoryPresets();
+        for (int i = 0; i < (int) list.size(); ++i)
+        {
+            p.loadPreset ({ list[(size_t) i].category, list[(size_t) i].name, i, {} });
+            const auto shown = picture ({ 0, 54, 1280, 575 });
+            WavetableSynthEditor fresh (p);
+            fresh.setSize (1600, 1000);
+            fresh.timerCallback();
+            Mouse { *fresh.getChildComponent (0) }.click (120, 395);      // Env 2, como en la otra
+            fresh.timerCallback();
+            stale += differ (shown, fresh.createComponentSnapshot ((juce::Rectangle<float> (0, 54, 1280, 575) * 1.25f).toNearestInt())) ? 1 : 0;
+            const auto now = picture (lfo);
+            sameLfo += last.isValid() && ! differ (last, now) ? 1 : 0;
+            last = now;
+        }
+        check (stale == 0, "Al cambiar de preset se actualiza todo el dibujo, " + juce::String (stale) + " sin actualizar");
+        std::cout << "INFO   Presets seguidos con el mismo dibujo de LFO 1: " << sameLfo << " de " << list.size() << std::endl;
+        p.loadPreset ({ "Basic", "Init", 0, {} });
+    }
 
     // Patrones
     editor.showScreen (Screen::patterns); update();

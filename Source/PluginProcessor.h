@@ -49,6 +49,10 @@ public:
     void setPattern (int slot, const pattern::Pattern&);
     int getPlayingStep() const { return playingStep.load (std::memory_order_relaxed); }
 
+    // Lo que mueve la modulación en este momento, y cuánto dura un ciclo de LFO en beats.
+    synth::Monitor getMonitor() const;
+    static float divisionLength (int division);
+
     // Wavetable propia de cada oscilador (0 = A, 1 = B). Puede no haberla.
     UserTable::Ptr getUserTable (int oscillator) const;
     void setUserTable (int oscillator, UserTable::Ptr);
@@ -125,6 +129,14 @@ private:
     std::array<UserTable::Ptr, 2> liveTables;
     pattern::Player player;
     std::atomic<int> playingStep { -1 };
+    struct
+    {
+        std::atomic<bool> active { false };
+        std::array<std::atomic<float>, (size_t) synth::ModDest::count> mod {};
+        std::array<std::atomic<float>, synth::numLfos> lfoPhase {}, lfoValue {};
+        std::atomic<float> cutoffHz { 0.0f }, resonance { 0.0f };
+    } shown;
+    void publishMonitor();
     std::atomic<float> pitchWheel { 0.0f }, modWheel { 0.0f };
     std::atomic<bool> pitchMoved { false }, modMoved { false };
 

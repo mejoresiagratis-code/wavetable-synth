@@ -1,7 +1,7 @@
 # Cómo instalar y probar Wavetable Synth en FL Studio
 
 1. Cierra FL Studio.
-2. Abre **`WavetableSynth-0.4.0-Setup.exe`** y acepta el permiso de administrador. Como el instalador no lleva firma de pago, Windows puede avisar de que no conoce al editor: pulsa **Más información** y **Ejecutar de todas formas**.
+2. Abre **`WavetableSynth-0.4.1-Setup.exe`** y acepta el permiso de administrador. Como el instalador no lleva firma de pago, Windows puede avisar de que no conoce al editor: pulsa **Más información** y **Ejecutar de todas formas**.
 3. Abre FL Studio 23 o superior, entra en **Options > Manage plugins** y pulsa **Find installed plugins** (con "Verify plugins" activado).
 4. Busca **Wavetable Synth** en la lista y pulsa la estrella para añadirlo a favoritos.
 5. En el Channel rack pulsa **+** > **More plugins...**, o búscalo en **Plugin database > Installed > Generators**.

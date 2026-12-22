@@ -188,6 +188,19 @@ struct Voice
     std::array<float, 2> lastPos {};
     std::array<std::array<float, 2>, 2> lastGain {};  // [osc][canal]
     float lastSub = 0.0f, lastNoise = 0.0f, lastG = 0.0f, lastK = 1.0f;
+
+    // Para dibujarlo en la ventana.
+    std::array<float, (size_t) ModDest::count> lastMod {};
+    float lastCutoffHz = 0.0f, lastResonance = 0.0f;
+};
+
+// Lo que está moviendo la modulación ahora mismo, para dibujarlo. Es de la última nota tocada.
+struct Monitor
+{
+    bool active = false;
+    std::array<float, (size_t) ModDest::count> mod {};    // en las unidades de cada destino
+    std::array<float, numLfos> lfoPhase {}, lfoValue {};
+    float cutoffHz = 0.0f, resonance = 0.0f;
 };
 
 //==============================================================================
@@ -296,6 +309,25 @@ public:
     int activeVoices() const
     {
         return (int) std::count_if (voices.begin(), voices.end(), [] (const Voice& v) { return v.active; });
+    }
+
+    Monitor monitor() const
+    {
+        const Voice* newest = nullptr;
+        for (auto& v : voices)
+            if (v.active && ! v.fresh && (newest == nullptr || v.age > newest->age)) newest = &v;
+        Monitor m;
+        for (size_t i = 0; i < numLfos; ++i)
+        {
+            m.lfoPhase[i] = (float) (newest != nullptr ? newest->lfoPhase[i] : target.lfo[i].retrigger ? 0.0 : globalLfoPhase[i]);
+            m.lfoValue[i] = lfoValue (target.lfo[i].shape, m.lfoPhase[i], newest != nullptr ? newest->lfoHold[i] : 0.0f);
+        }
+        if (newest == nullptr) return m;
+        m.active = true;
+        m.mod = newest->lastMod;
+        m.cutoffHz = newest->lastCutoffHz;
+        m.resonance = newest->lastResonance;
+        return m;
     }
 
     // Suma el sonido en left/right (que ya deben venir a cero).
@@ -551,6 +583,7 @@ private:
             const float amount = pitch ? s.amount * std::abs (s.amount) * 24.0f : s.amount;
             mod[(size_t) s.dest] += src[(size_t) s.source] * amount;
         }
+        v.lastMod = mod;
         auto m = [&mod] (ModDest d) { return mod[(size_t) d]; };
 
         // --- Envolventes
@@ -659,6 +692,7 @@ private:
             if (v.fresh) { v.lastG = g; v.lastK = k; }
             applyFilter (v, bufL, bufR, n, g, k);
             v.lastG = g; v.lastK = k;
+            v.lastCutoffHz = hz; v.lastResonance = reso;
         }
 
         for (int i = 0; i < n; ++i)

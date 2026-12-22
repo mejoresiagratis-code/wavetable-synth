@@ -55,8 +55,13 @@ public:
     void set (const juce::String& id, float value) const;
     juce::StringArray choices (const juce::String& id) const;
 
-    struct Mod { float amount = 0.0f; int source = 0; };
-    Mod modulation (int dest) const;              // suma de las filas que van a ese destino
+    // Suma de las filas que van a ese destino. swings: la fuente mueve hacia los dos lados (LFO, Random).
+    struct Mod { float amount = 0.0f; int source = 0; bool swings = false; };
+    Mod modulation (int dest) const;
+    // Dónde queda el mando, de 0 a 1, con esa modulación sumada.
+    float modulatedPosition (const juce::String& id, int dest, float mod) const;
+    // Dónde está sonando ahora mismo; sin notas o sin modulación, donde está el mando.
+    float livePosition (const juce::String& id, int dest) const;
     int rowsUsing (int source) const;
     void assign (int source, int dest);           // crea una fila al 30 %
 
@@ -110,9 +115,13 @@ private:
     int size, width;
 };
 
+// Recorrido de la modulación, y el punto por el que va.
+struct ModRange { float from = 0.0f, to = 0.0f, live = -1.0f; int source = 0; };    // de 0 a 1; live < 0: no suena
+ModRange modRange (const Ui&, const juce::String& id, int dest, float position);
+
 // El dibujo del mando, con valores de 0 a 1. zero: desde dónde se pinta el arco.
 void drawKnob (juce::Graphics&, juce::Rectangle<float> box, float value, float zero, juce::Colour,
-               float modAmount = 0.0f, int modSource = 0, bool highlighted = false, juce::Colour highlight = {});
+               const ModRange& = {}, bool highlighted = false, juce::Colour highlight = {});
 void drawKnobText (juce::Graphics&, juce::Rectangle<float> area, const juce::String& label, const juce::String& value);
 
 class Slider : public ParamControl

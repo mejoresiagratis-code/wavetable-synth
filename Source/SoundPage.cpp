@@ -13,12 +13,31 @@ namespace
     {
         WaveView (Ui& u, int o) : Live (u), osc (o), table (o == 0 ? "table" : "b_table"), position (o == 0 ? "position" : "b_position")
         {
-            watch (table);
-            watch (position);
-            watch ([this] { return (double) (juce::pointer_sized_int) ui.synth.getUserTable (osc).get(); });
+            watch ([this] { return (double) ui.livePosition (position, Ui::destFor (position)); });
+            // El fondo solo cambia con la tabla: se guarda dibujado, y al sonar solo se redibuja la onda de delante.
+            back.watch (table);
+            back.watch ([this] { return (double) (juce::pointer_sized_int) ui.synth.getUserTable (osc).get(); });
+            back.setBufferedToImage (true);
+            back.setInterceptsMouseClicks (false, false);
+            addAndMakeVisible (back);
         }
+        void poll() override
+        {
+            back.poll();
+            Live::poll();
+        }
+        void resized() override { back.setBounds (getLocalBounds()); }
 
-        void paint (juce::Graphics& g) override
+        struct Back : Live
+        {
+            explicit Back (WaveView& v) : Live (v.ui), view (v) {}
+            using Live::watch;
+            void paint (juce::Graphics& g) override { view.draw (g, false); }
+            WaveView& view;
+        };
+        void paintOverChildren (juce::Graphics& g) override { draw (g, true); }
+
+        void draw (juce::Graphics& g, bool front)
         {
             constexpr int points = 160, rows = 22;
             const float w = (float) getWidth(), h = (float) getHeight();
@@ -54,9 +73,9 @@ namespace
                 return p;
             };
 
-            g.fillAll (stage);
             Rectangle<float> base;
-            for (int i = rows; --i >= 0;)
+            if (! front) g.fillAll (stage);
+            for (int i = front ? 0 : rows; --i >= 0;)
             {
                 const float z = (float) i / (float) (rows - 1);
                 const auto p = wave (z, base);
@@ -65,7 +84,8 @@ namespace
                 g.setColour (colour.withAlpha (0.75f - 0.5f * z));
                 g.strokePath (p, line (1.1f));
             }
-            const auto p = wave (ui.value (position), base);
+            if (! front) return;
+            const auto p = wave (ui.livePosition (position, Ui::destFor (position)), base);
             const auto bounds = p.getBounds();
             g.setGradientFill ({ colour.withAlpha (0.75f), 0.0f, bounds.getY(), colour.withAlpha (0.15f), 0.0f, bounds.getBottom() + 1.0f, false });
             g.fillPath (closed (p, base, base.getY()));
@@ -75,6 +95,7 @@ namespace
 
         int osc;
         juce::String table, position;
+        Back back { *this };
     };
 
     // Respuesta real del filtro. Se arrastra: a los lados mueve el corte, y arriba o abajo la resonancia.
@@ -83,14 +104,23 @@ namespace
         explicit FilterView (Ui& u) : Live (u)
         {
             for (auto* id : { "f_type", "f_cutoff", "f_reso" }) watch (id);
+            watch ([this] { return (double) now().first; });
+            watch ([this] { return (double) now().second; });
             setMouseCursor (juce::MouseCursor::PointingHandCursor);
         }
 
-        float decibels (float hz) const
+        // Corte y resonancia que suenan ahora, con Env 2, seguimiento de teclado y modulación.
+        std::pair<float, float> now() const
+        {
+            if (const auto m = ui.synth.getMonitor(); m.active && m.cutoffHz > 0.0f && ui.isOn ("f_on")) return { m.cutoffHz, m.resonance };
+            return { ui.value ("f_cutoff"), ui.value ("f_reso") };
+        }
+
+        float decibels (float hz, float cutoff, float reso) const
         {
             using Complex = std::complex<float>;
             const int type = ui.intValue ("f_type");
-            const float w = hz / ui.value ("f_cutoff"), reso = ui.value ("f_reso");
+            const float w = hz / cutoff;
             const bool steep = type == 1 || type == 3;
             const float k = (steep ? 0.7654f : 1.4142f) * (1.0f - reso) + 0.1f * reso;
             auto stageOf = [w] (float q) { return Complex (1.0f - w * w, w * q); };
@@ -112,12 +142,13 @@ namespace
                 g.fillRect (x * w, 0.0f, 1.0f, h);
                 text (g, name, { x * w + 4.0f, h - 20.0f, 40.0f, 16.0f }, 11.0f, mute);
             }
+            const auto [cutoff, reso] = now();
             juce::Path p;
             const int points = 260;
             for (int i = 0; i <= points; ++i)
             {
                 const float x = (float) i / points;
-                const float y = juce::jlimit (4.0f, h + 6.0f, h * 0.36f - decibels (20.0f * std::pow (1000.0f, x)) * h / 62.0f);
+                const float y = juce::jlimit (4.0f, h + 6.0f, h * 0.36f - decibels (20.0f * std::pow (1000.0f, x), cutoff, reso) * h / 62.0f);
                 if (i == 0) p.startNewSubPath (x * w, y); else p.lineTo (x * w, y);
             }
             auto fill = p;
@@ -224,32 +255,91 @@ namespace
 
     struct LfoView : Live
     {
-        LfoView (Ui& u, int n) : Live (u), id ("l" + juce::String (n) + "_shape"), colour (look::source (2 + n)) { watch (id); }
+        LfoView (Ui& u, int n) : Live (u), number (n), pre ("l" + juce::String (n) + "_"), colour (look::source (2 + n))
+        {
+            for (auto* id : { "shape", "rate", "sync", "div" }) watch (pre + id);
+            watch ([this] { return ui.rowsUsing (2 + number); });
+            watch ([this] { return playing ? (double) phase + turn : -1.0; });
+        }
+
+        // Tramo que se ve: un compás si va al tempo, dos segundos si va en Hz; siempre entre 1 y 16 ciclos.
+        struct Span { float cycles; juce::String name; };
+        Span span() const
+        {
+            if (ui.isOn (pre + "sync"))
+            {
+                const float beats = WavetableSynthProcessor::divisionLength (ui.intValue (pre + "div"));
+                const float cycles = juce::jlimit (1.0f, 16.0f, 4.0f / beats), bars = cycles * beats / 4.0f;
+                return { cycles, bars > 1.5f ? juce::String (juce::roundToInt (bars)) + " bars" : bars > 0.9f ? juce::String ("1 bar") : juce::String ("1/2 bar") };
+            }
+            const float hz = ui.value (pre + "rate"), cycles = juce::jlimit (1.0f, 16.0f, hz * 2.0f);
+            return { cycles, juce::String (cycles / hz, 1) + " s" };
+        }
+
+        void poll() override
+        {
+            const auto m = ui.synth.getMonitor();
+            const float now = m.lfoPhase[(size_t) (number - 1)];
+            level = m.lfoValue[(size_t) (number - 1)];
+            if (! m.active) turn = 0;
+            else if (now < phase && ++turn >= juce::roundToInt (std::ceil (span().cycles))) turn = 0;
+            playing = m.active;
+            phase = now;
+            Live::poll();
+        }
+
         void paint (juce::Graphics& g) override
         {
             const float w = (float) getWidth(), h = (float) getHeight(), mid = h * 0.5f;
+            const auto view = span();
+            const bool connected = ui.rowsUsing (2 + number) > 0;
             g.fillAll (stage);
             g.setColour (field);
             g.fillRect (0.0f, mid, w, 1.0f);
             for (float x : { 0.25f, 0.5f, 0.75f }) g.fillRect (8.0f + (w - 16.0f) * x, 0.0f, 1.0f, h);
-            const int shape = ui.intValue (id);
+            const int shape = ui.intValue (pre + "shape");
             juce::Path p;
-            for (int i = 0; i <= 480; ++i)
+            const int points = 960;
+            for (int i = 0; i <= points; ++i)
             {
-                const float x = (float) i / 480.0f, t = juce::jmin (x * 2.0f, 1.9999f), ph = t - std::floor (t);
+                const float t = juce::jmin ((float) i / (float) points * view.cycles, view.cycles - 1.0e-4f), ph = t - std::floor (t);
                 static constexpr float steps[] { 0.2f, -0.7f, 0.9f, -0.2f, 0.55f, -0.95f, 0.35f, -0.4f };
                 const float v = shape == 0 ? std::sin (juce::MathConstants<float>::twoPi * ph)
                               : shape == 1 ? (ph < 0.25f ? 4 * ph : ph < 0.75f ? 2 - 4 * ph : 4 * ph - 4)
                               : shape == 2 ? 2 * ph - 1 : shape == 3 ? 1 - 2 * ph : shape == 4 ? (ph < 0.5f ? 1.0f : -1.0f)
-                              : steps[juce::jmin (7, (int) (x * 8.0f))];
-                const juce::Point<float> q { 8.0f + (w - 16.0f) * x, mid - v * (mid - 9.0f) };
+                              : steps[(size_t) t % std::size (steps)];
+                const juce::Point<float> q { 8.0f + (w - 16.0f) * (float) i / (float) points, mid - v * (mid - 9.0f) };
                 if (i == 0) p.startNewSubPath (q); else p.lineTo (q);
             }
-            g.setColour (colour);
-            g.strokePath (p, line (2.6f));
+            g.setColour (colour.withAlpha (connected ? 1.0f : 0.45f));
+            g.strokePath (p, line (view.cycles > 9.0f ? 1.8f : 2.6f));
+            const float labelWidth = juce::GlyphArrangement::getStringWidth (font (11.0f), view.name) + 10.0f;
+            const Rectangle<float> label { w - labelWidth - 3.0f, h - 19.0f, labelWidth, 16.0f };
+            g.setColour (stage.withAlpha (0.85f));
+            g.fillRoundedRectangle (label, 3.0f);
+            text (g, view.name, label, 11.0f, mute, Justification::centred);
+
+            if (! connected)
+            {
+                const auto box = Rectangle<float> (290.0f, 26.0f).withCentre ({ w * 0.5f, mid });
+                g.setColour (panel);
+                g.fillRoundedRectangle (box, 4.0f);
+                text (g, "Not connected. Drag LFO " + juce::String (number) + " onto a knob", box, 12.0f, ink, Justification::centred);
+            }
+            else if (playing)
+            {
+                const float x = 8.0f + (w - 16.0f) * juce::jmin (1.0f, ((float) turn + phase) / view.cycles);
+                g.setColour (ink.withAlpha (0.35f));
+                g.fillRect (x - 0.5f, 0.0f, 1.0f, h);
+                g.setColour (ink);
+                g.fillEllipse (Rectangle<float> (10.0f, 10.0f).withCentre ({ x, mid - level * (mid - 9.0f) }));
+            }
         }
-        juce::String id;
+        int number, turn = 0;
+        juce::String pre;
         juce::Colour colour;
+        float phase = 0.0f, level = 0.0f;
+        bool playing = false;
     };
 
     // El patrón actual, en pequeño.
