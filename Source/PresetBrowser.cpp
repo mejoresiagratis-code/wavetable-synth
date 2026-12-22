@@ -1,14 +1,16 @@
 #include "PresetBrowser.h"
+#include "Look.h"
 
 namespace
 {
-    constexpr int rowHeight = 26, headerHeight = 30, gap = 12, minColumnWidth = 160, footerHeight = 28;
-    const juce::Colour accent { 0xff42a2c8 }, ownPreset { 0xffeed95a };
+    constexpr int rowHeight = 28, headerHeight = 32, gap = 16, minColumnWidth = 260, footerHeight = 34;
 }
 
 PresetBrowser::PresetBrowser (WavetableSynthProcessor& p) : synth (p)
 {
     setMouseClickGrabsKeyboardFocus (false);
+    viewport.setWantsKeyboardFocus (false);          // el teclado sigue siendo de FL Studio
+    viewport.setMouseClickGrabsKeyboardFocus (false);
     viewport.setViewedComponent (&list, false);
     viewport.setScrollBarsShown (true, false);
     addAndMakeVisible (viewport);
@@ -104,48 +106,42 @@ int PresetBrowser::rowAt (juce::Point<int> p) const
 //==============================================================================
 void PresetBrowser::paint (juce::Graphics& g)
 {
-    g.fillAll (findColour (juce::ResizableWindow::backgroundColourId));
-    auto footer = getLocalBounds().removeFromBottom (footerHeight).reduced (gap, 0);
-    g.setColour (findColour (juce::Label::textColourId).withAlpha (0.65f));
-    g.setFont (juce::FontOptions (13.0f));
-    g.drawFittedText (dragging ? (dropCategory.isEmpty() ? "Drop to add" : "Drop to add to " + dropCategory)
-                               : "Drag preset files here to add them. Yours have a yellow dot.",
-                      footer, juce::Justification::centredLeft, 1);
+    look::panelBox (g, getLocalBounds().toFloat());
+    const auto footer = getLocalBounds().removeFromBottom (footerHeight).reduced (gap + 8, 0).toFloat();
+    look::text (g, dragging ? (dropCategory.isEmpty() ? "Drop to add" : "Drop to add to " + dropCategory)
+                               : "Drag preset files here to add them. Yours have a dot.",
+                footer, 13.0f, look::mute);
 }
 
 void PresetBrowser::List::paint (juce::Graphics& g)
 {
-    const auto text = owner.findColour (juce::Label::textColourId);
     for (const auto& s : owner.sections)
     {
         if (owner.dragging && s.category == owner.dropCategory)
         {
-            g.setColour (accent.withAlpha (0.25f));
+            g.setColour (look::coral.withAlpha (0.25f));
             g.fillRoundedRectangle (s.area.toFloat(), 5.0f);
         }
-        g.setColour (text.withAlpha (0.65f));
-        g.setFont (juce::FontOptions (13.0f, juce::Font::bold));
-        g.drawText (s.category, s.area.withHeight (headerHeight).reduced (8, 0), juce::Justification::centredLeft);
+        look::text (g, s.category, s.area.withHeight (headerHeight).reduced (8, 0).toFloat(), 13.0f, look::mute,
+                    juce::Justification::centredLeft, look::Weight::semibold);
     }
 
-    g.setFont (juce::FontOptions (15.0f));
     for (const auto& r : owner.rows)
     {
         const auto& p = owner.presets[(size_t) r.index];
         const bool on = r.index == owner.selected;
         if (on || r.index == owner.hovered)
         {
-            g.setColour (on ? accent : text.withAlpha (0.12f));
-            g.fillRoundedRectangle (r.area.toFloat().reduced (0.0f, 1.0f), 5.0f);
+            g.setColour (on ? look::ink : look::field);
+            g.fillRoundedRectangle (r.area.toFloat().reduced (0.0f, 1.0f), 4.0f);
         }
-        auto area = r.area.reduced (8, 0);
+        auto area = r.area.reduced (8, 0).toFloat();
         if (! p.isFactory())
         {
-            g.setColour (ownPreset);
-            g.fillEllipse (area.removeFromLeft (12).withSizeKeepingCentre (6, 6).toFloat());
+            g.setColour (look::coral);
+            g.fillEllipse (area.removeFromLeft (14.0f).withSizeKeepingCentre (8.0f, 8.0f).translated (-3.0f, 0.0f));
         }
-        g.setColour (on ? juce::Colours::black : text);
-        g.drawText (p.name, area, juce::Justification::centredLeft);
+        look::text (g, p.name, area, 14.0f, on ? look::background : look::ink);
     }
 }
 

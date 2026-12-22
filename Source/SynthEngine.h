@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <vector>
 #include <algorithm>
+#include "UserWavetable.h"
 #include "WavetableBank.h"
 
 // Motor de sonido. No depende de JUCE, para poder probarlo por separado.
@@ -15,12 +16,14 @@ constexpr int numVoices    = 16;
 constexpr int maxUnison    = 16;
 constexpr int numSlots     = 8;    // filas de la matriz de modulación
 constexpr int numLfos      = 2;
+constexpr int numMacros    = 4;
 
 enum class FilterType { lp12, lp24, hp12, hp24, bp12, notch };
 enum class LfoShape   { sine, triangle, sawUp, sawDown, square, sampleHold };
 enum class VoiceMode  { poly, mono, legato };
 
-enum class ModSource { none, env1, env2, lfo1, lfo2, velocity, modWheel, note, aftertouch, random, count };
+enum class ModSource { none, env1, env2, lfo1, lfo2, velocity, modWheel, note, aftertouch, random,
+                       macro1, macro2, macro3, macro4, count };
 
 enum class ModDest
 {
@@ -31,6 +34,7 @@ enum class ModDest
 struct OscParams
 {
     int table = 0;
+    const UserWavetable* user = nullptr;   // si no es nulo, suena esta en lugar de table
     int unison = 1;
     float position = 0.0f;  // 0..1
     float tune = 0.0f;      // semitonos
@@ -74,6 +78,7 @@ struct Params
     std::array<EnvParams, 2> env;
     std::array<LfoParams, numLfos> lfo;
     std::array<ModSlot, numSlots> mod;
+    std::array<float, numMacros> macro {};
 
     VoiceMode mode = VoiceMode::poly;
     float glide = 0.0f;      // segundos
@@ -183,6 +188,19 @@ struct Voice
     std::array<float, 2> lastPos {};
     std::array<std::array<float, 2>, 2> lastGain {};  // [osc][canal]
     float lastSub = 0.0f, lastNoise = 0.0f, lastG = 0.0f, lastK = 1.0f;
+
+    // Para dibujarlo en la ventana.
+    std::array<float, (size_t) ModDest::count> lastMod {};
+    float lastCutoffHz = 0.0f, lastResonance = 0.0f;
+};
+
+// Lo que está moviendo la modulación ahora mismo, para dibujarlo. Es de la última nota tocada.
+struct Monitor
+{
+    bool active = false;
+    std::array<float, (size_t) ModDest::count> mod {};    // en las unidades de cada destino
+    std::array<float, numLfos> lfoPhase {}, lfoValue {};
+    float cutoffHz = 0.0f, resonance = 0.0f;
 };
 
 //==============================================================================
@@ -291,6 +309,25 @@ public:
     int activeVoices() const
     {
         return (int) std::count_if (voices.begin(), voices.end(), [] (const Voice& v) { return v.active; });
+    }
+
+    Monitor monitor() const
+    {
+        const Voice* newest = nullptr;
+        for (auto& v : voices)
+            if (v.active && ! v.fresh && (newest == nullptr || v.age > newest->age)) newest = &v;
+        Monitor m;
+        for (size_t i = 0; i < numLfos; ++i)
+        {
+            m.lfoPhase[i] = (float) (newest != nullptr ? newest->lfoPhase[i] : target.lfo[i].retrigger ? 0.0 : globalLfoPhase[i]);
+            m.lfoValue[i] = lfoValue (target.lfo[i].shape, m.lfoPhase[i], newest != nullptr ? newest->lfoHold[i] : 0.0f);
+        }
+        if (newest == nullptr) return m;
+        m.active = true;
+        m.mod = newest->lastMod;
+        m.cutoffHz = newest->lastCutoffHz;
+        m.resonance = newest->lastResonance;
+        return m;
     }
 
     // Suma el sonido en left/right (que ya deben venir a cero).
@@ -463,6 +500,7 @@ private:
         move (current.drive, target.drive);
         move (current.filterEnv, target.filterEnv);
         move (current.gain, target.gain);
+        for (size_t i = 0; i < numMacros; ++i) move (current.macro[i], target.macro[i]);
         move (currentCutoffLog, cutoffLog);
     }
 
@@ -535,6 +573,7 @@ private:
         src[(size_t) ModSource::note] = ((float) v.note - 60.0f) / 60.0f;
         src[(size_t) ModSource::aftertouch] = aftertouch;
         src[(size_t) ModSource::random] = v.randomValue;
+        for (size_t i = 0; i < numMacros; ++i) src[(size_t) ModSource::macro1 + i] = current.macro[i];
 
         std::array<float, (size_t) ModDest::count> mod {};
         for (const auto& s : target.mod)
@@ -544,6 +583,7 @@ private:
             const float amount = pitch ? s.amount * std::abs (s.amount) * 24.0f : s.amount;
             mod[(size_t) s.dest] += src[(size_t) s.source] * amount;
         }
+        v.lastMod = mod;
         auto m = [&mod] (ModDest d) { return mod[(size_t) d]; };
 
         // --- Envolventes
@@ -652,6 +692,7 @@ private:
             if (v.fresh) { v.lastG = g; v.lastK = k; }
             applyFilter (v, bufL, bufR, n, g, k);
             v.lastG = g; v.lastK = k;
+            v.lastCutoffHz = hz; v.lastResonance = reso;
         }
 
         for (int i = 0; i < n; ++i)
@@ -689,7 +730,8 @@ private:
             const float offset = unison > 1 ? 2.0f * (float) u / (float) (unison - 1) - 1.0f : 0.0f;
             const double hz = noteToHz (pitch + offset * spread);
             const auto inc = phaseIncrement (hz, sampleRate);
-            const float* table = bank.frame (p.table, WavetableBank::levelForFrequency (hz, sampleRate), 0);
+            const int level = WavetableBank::levelForFrequency (hz, sampleRate);
+            const float* table = p.user != nullptr ? p.user->frame (level, 0) : bank.frame (p.table, level, 0);
 
             float ul, ur;
             panGains (offset * p.width, ul, ur);

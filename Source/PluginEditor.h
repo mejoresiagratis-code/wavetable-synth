@@ -1,32 +1,54 @@
 #pragma once
+#include "Pages.h"
 #include "PresetBrowser.h"
 
-// Ventana provisional: barra de presets arriba y, debajo, la lista de mandos o la de presets.
+// La ventana. Todo está dentro de un lienzo de 1280 x 800 que se escala al tamaño que elija el usuario.
 class WavetableSynthEditor : public juce::AudioProcessorEditor,
                              private juce::Timer
 {
 public:
     explicit WavetableSynthEditor (WavetableSynthProcessor&);
-    ~WavetableSynthEditor() override = default;
+    ~WavetableSynthEditor() override;
 
     void paint (juce::Graphics&) override;
     void resized() override;
+
+    enum class Screen { sound, effects, matrix, patterns, wavetables };
+    void showScreen (Screen);
     void showBrowser (bool);
+    void timerCallback() override;
 
 private:
-    void timerCallback() override;
+    static constexpr int baseWidth = 1280, baseHeight = 800;
+    struct Header;
+    struct Canvas : juce::Component
+    {
+        explicit Canvas (WavetableSynthEditor& e) : owner (e) {}
+        void paint (juce::Graphics& g) override { g.fillAll (look::background); }
+        void paintOverChildren (juce::Graphics&) override;
+        WavetableSynthEditor& owner;
+    };
+
+    void showMessage (const juce::String&);
     void save();
     void add();
-    void showError (const juce::String&);
 
     WavetableSynthProcessor& synth;
+    Ui ui;
+    PluginLook lookAndFeel;
     PresetLibrary library;
-    juce::GenericAudioProcessorEditor controls;
+    Canvas canvas { *this };
+    std::vector<std::unique_ptr<Page>> screens;
+    std::unique_ptr<Page> keyboard;
+    std::unique_ptr<Header> header;
     PresetBrowser browser;
-    juce::TextButton previous { "<" }, next { ">" }, name, saveButton { "Save" }, addButton { "Add" }, folderButton { "Folder" };
-    juce::TooltipWindow tooltips { this };
+    Screen screen = Screen::sound;
+    juce::TooltipWindow tooltips { &canvas, 900 };
     std::unique_ptr<juce::FileChooser> chooser;
+    juce::String message;
+    juce::uint32 messageUntil = 0;
     int ticks = 0;
+    bool ready = false;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (WavetableSynthEditor)
 };

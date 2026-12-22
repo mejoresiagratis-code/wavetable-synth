@@ -10,10 +10,12 @@ namespace
     enum Lfo      { lfoSine, lfoTriangle, lfoSawUp, lfoSawDown, lfoSquare, lfoRandom };
     enum Division { bars8, bars4, bars2, bar1, d2, d4, d8, d16, d32, d2dot, d4dot, d8dot, d2tri, d4tri, d8tri, d16tri };
     enum Echo     { e2, e4, e8, e16, e32, e2dot, e4dot, e8dot, e2tri, e4tri, e8tri, e16tri };
-    enum Source   { sNone, sEnv1, sEnv2, sLfo1, sLfo2, sVelocity, sWheel, sNote, sTouch, sRandom };
+    enum Source   { sNone, sEnv1, sEnv2, sLfo1, sLfo2, sVelocity, sWheel, sNote, sTouch, sRandom, sMacro1 };
     enum Dest     { dNone, dPosA, dPosB, dPitch, dPitchA, dPitchB, dLevelA, dLevelB, dPanA, dPanB, dDetuneA, dDetuneB,
                     dSub, dNoise, dCutoff, dReso, dRate1, dRate2 };
     enum Mode     { poly, mono, legato };
+    enum Rate     { r1, r2, r4, r8, r16, r32, r4dot, r8dot, r16dot, r4tri, r8tri, r16tri };
+    enum Arp      { up, down, upDown, asPlayed, atRandom, chord };
     enum Dist     { soft, hard, fold, crush };
 
     // Posiciones de "Basic Morph".
@@ -63,6 +65,14 @@ const std::vector<FactoryPreset>& factoryPresets()
             {"m2_src", sLfo1}, {"m2_dst", dPosB}, {"m2_amt", 0.2f}, {"ds_on", 1}, {"ds_mode", fold}, {"ds_drive", 0.25f},
             {"ds_tone", 0.7f}, {"ds_mix", 0.7f}, {"cp_on", 1}, {"cp_thr", -20}, {"cp_ratio", 6}, {"cp_gain", 5},
             {"sustain", 1}, {"release", 0.1f}, {"mode", mono}, {"glide", 0.04f} } },
+        { "Bass", "Night Runner", {
+            {"gain", -13.5f}, {"pt_on", 1}, {"pt_slot", 1}, {"pt_rate", r16}, {"position", sawtooth}, {"b_level", 0.5f}, {"b_position", pulse}, {"b_fine", 8}, {"sub_level", 0.5f},
+            {"f_on", 1}, {"f_cutoff", 320}, {"f_reso", 0.35f}, {"f_env", 0.4f}, {"e2_attack", 0.001f}, {"e2_decay", 0.16f}, {"m1_src", sMacro1}, {"m1_dst", dCutoff}, {"m1_amt", 0.5f},
+            {"attack", 0.002f}, {"sustain", 0.8f}, {"release", 0.08f}, {"mode", mono}, {"ds_on", 1}, {"ds_drive", 0.25f}, {"ds_tone", 0.8f}, {"dl_on", 1}, {"dl_div", e8dot}, {"dl_mix", 0.1f} } },
+        { "Bass", "Rail Slider", {
+            {"gain", -15.7f}, {"pt_on", 1}, {"pt_slot", 8}, {"pt_rate", r8}, {"pt_gate", 1}, {"position", pulse}, {"sub_level", 0.6f}, {"f_on", 1}, {"f_cutoff", 500}, {"f_reso", 0.5f},
+            {"l1_sync", 1}, {"l1_div", d8dot}, {"m1_src", sLfo1}, {"m1_dst", dCutoff}, {"m1_amt", 0.2f}, {"m2_src", sMacro1}, {"m2_dst", dCutoff}, {"m2_amt", 0.4f},
+            {"sustain", 1}, {"release", 0.1f}, {"mode", legato}, {"glide", 0.09f}, {"ds_on", 1}, {"ds_drive", 0.3f}, {"ds_tone", 0.7f} } },
 
         //======================================================================
         { "Lead", "Super Wide Saw", {
@@ -146,6 +156,10 @@ const std::vector<FactoryPreset>& factoryPresets()
             {"gain", -9.2f}, {"position", sawtooth}, {"a_unison", 3}, {"b_level", 0.8f}, {"b_position", pulse}, {"b_tune", 0}, {"b_fine", 8}, {"f_on", 1}, {"f_type", lp12},
             {"f_cutoff", 700}, {"f_reso", 0.35f}, {"f_env", 0.35f}, {"e2_attack", 0.001f}, {"e2_decay", 0.25f}, {"attack", 0.001f}, {"decay", 0.35f},
             {"sustain", 0.1f}, {"release", 0.15f}, {"cp_on", 1}, {"cp_thr", -14}, {"cp_gain", 3}, {"rv_on", 1}, {"rv_size", 0.4f}, {"rv_decay", 1.2f}, {"rv_mix", 0.22f} } },
+        { "Pluck", "Lantern Arp", {
+            {"gain", -12.2f}, {"pt_on", 1}, {"pt_mode", 0}, {"pt_dir", upDown}, {"pt_oct", 2}, {"pt_rate", r16}, {"pt_gate", 0.6f}, {"table", glass}, {"position", 0.4f}, {"b_level", 0.4f}, {"b_position", tri}, {"b_tune", 12},
+            {"f_on", 1}, {"f_type", lp12}, {"f_cutoff", 900}, {"f_env", 0.4f}, {"e2_attack", 0.001f}, {"e2_decay", 0.2f}, {"m1_src", sMacro1}, {"m1_dst", dCutoff}, {"m1_amt", 0.5f},
+            {"attack", 0.001f}, {"decay", 0.35f}, {"sustain", 0.2f}, {"release", 0.25f}, {"dl_on", 1}, {"dl_div", e8dot}, {"dl_fb", 0.45f}, {"dl_mix", 0.28f}, {"rv_on", 1}, {"rv_mix", 0.28f}, {"rv_decay", 3} } },
 
         //======================================================================
         { "Keys", "Velvet Piano", {
@@ -172,6 +186,10 @@ const std::vector<FactoryPreset>& factoryPresets()
             {"gain", -14.7f}, {"table", digital}, {"position", 0.3f}, {"l1_sync", 1}, {"l1_div", d16}, {"l1_shape", lfoRandom}, {"m1_src", sLfo1}, {"m1_dst", dCutoff}, {"m1_amt", 0.4f},
             {"m2_src", sLfo1}, {"m2_dst", dPosA}, {"m2_amt", 0.3f}, {"f_on", 1}, {"f_type", bp12}, {"f_cutoff", 1200}, {"f_reso", 0.5f}, {"sustain", 1}, {"release", 0.2f},
             {"dl_on", 1}, {"dl_div", e8dot}, {"dl_fb", 0.45f}, {"dl_mix", 0.3f}, {"rv_on", 1}, {"rv_mix", 0.2f} } },
+        { "Rhythm & FX", "Broken Clock", {
+            {"gain", -17.1f}, {"pt_on", 1}, {"pt_slot", 7}, {"pt_rate", r16}, {"pt_swing", 0.2f}, {"position", 0.5f}, {"a_unison", 3}, {"a_detune", 0.25f}, {"b_level", 0.4f}, {"b_table", digital}, {"b_position", 0.2f},
+            {"f_on", 1}, {"f_cutoff", 1500}, {"f_reso", 0.3f}, {"f_env", 0.3f}, {"e2_attack", 0.001f}, {"e2_decay", 0.15f}, {"m1_src", sMacro1}, {"m1_dst", dCutoff}, {"m1_amt", 0.5f},
+            {"attack", 0.002f}, {"decay", 0.3f}, {"sustain", 0.4f}, {"release", 0.15f}, {"dl_on", 1}, {"dl_div", e8}, {"dl_fb", 0.4f}, {"dl_mix", 0.25f}, {"rv_on", 1}, {"rv_mix", 0.2f} } },
         { "Rhythm & FX", "Slow Riser", {
             {"gain", -20.7f}, {"position", sawtooth}, {"a_unison", 8}, {"a_detune", 0.6f}, {"a_width", 1}, {"noise_level", 0.4f}, {"f_on", 1}, {"f_type", lp24}, {"f_cutoff", 200}, {"f_reso", 0.35f}, {"f_env", 0.9f},
             {"e2_attack", 5}, {"e2_sustain", 1}, {"m1_src", sEnv2}, {"m1_dst", dPitch}, {"m1_amt", 0.7071f}, {"attack", 3}, {"sustain", 1}, {"release", 0.8f},
