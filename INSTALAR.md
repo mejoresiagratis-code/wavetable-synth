@@ -15,9 +15,12 @@ Si no aparece: reinicia FL Studio y repite el paso 3.
 
 ## Presets
 
-La barra de arriba tiene los sonidos: pulsa el nombre para ver la lista por categorías, o `<` y `>` para ir de uno en uno.
+La barra de arriba tiene los sonidos: pulsa el nombre para ver la lista por categorías, o `<` y `>` para ir de uno en uno. La lista se queda abierta mientras pruebas sonidos; pulsa otra vez el nombre para cerrarla.
 
-- **Save** guarda el sonido actual como preset tuyo. Luego aparece en **My presets**.
-- **Folder** abre la carpeta de tus presets, por si quieres copiarlos o añadir los de otra persona.
+Tus presets salen dentro de las mismas categorías, con un punto amarillo. La categoría es la carpeta en la que está cada archivo, y si creas una carpeta nueva aparece como otra categoría.
+
+- **Save** guarda el sonido actual. La carpeta que elijas es su categoría.
+- **Add** añade archivos `.wtpreset` que te hayan pasado. También puedes arrastrarlos desde Windows y soltarlos sobre una categoría de la lista.
+- **Folder** abre la carpeta de los presets, para copiar o borrar los tuyos.
 
 Al elegir un preset se pierden los cambios del sonido anterior si no lo has guardado.

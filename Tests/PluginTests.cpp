@@ -1,6 +1,6 @@
 // Pruebas del plugin completo: carga, guarda, y abre proyectos de la versión 0.1.
 #include "../Source/FactoryPresets.h"
-#include "../Source/PluginProcessor.h"
+#include "../Source/PluginEditor.h"
 #include <juce_audio_formats/juce_audio_formats.h>
 #include <iostream>
 #include <set>
@@ -115,7 +115,8 @@ static void testPresets (bool calibrate)
             if (! valid) { std::cout << "       mando incorrecto: " << id << std::endl; break; }
         }
 
-        p.loadFactoryPreset (i);
+        const Preset entry { category, preset.name, i, {} };
+        valid = p.loadPreset (entry) && p.isCurrentPreset (entry) && valid;
         double tail = 0;
         const auto audio = playPreset (p, category, category != "Lead", tail);
         const float level = loudness (audio), peak = audio.getMagnitude (0, audio.getNumSamples());
@@ -140,6 +141,45 @@ static void testPresets (bool calibrate)
         check (ok, juce::String (preset.name).paddedRight (' ', 18) + " sonoridad " + juce::String (level, 1)
                        + ", pico " + juce::String (peak, 2) + ", al final " + juce::String (tail, 5));
     }
+}
+
+static void testLibrary (WavetableSynthProcessor& a, WavetableSynthProcessor& b)
+{
+    const auto root = juce::File::getSpecialLocation (juce::File::tempDirectory).getNonexistentChildFile ("wt-presets", {});
+    const PresetLibrary library (root);
+    library.createFolders();
+    check (root.getChildFile ("Bass").isDirectory() && root.getChildFile ("Rhythm & FX").isDirectory(), "Crea una carpeta por categoria");
+
+    set (a, "rv_mix", 0.77f);
+    const auto file = root.getChildFile ("Bass").getChildFile ("Zeta.wtpreset");
+    check (a.savePreset (file, library) && b.loadPreset (library.describe (file)) && std::abs (value (b, "rv_mix") - 0.77f) < 0.002f
+           && b.getPresetName() == "Zeta", "Guardar y abrir un preset en un archivo");
+
+    const auto bad = root.getChildFile ("Bass").getChildFile ("Malo.wtpreset");
+    bad.replaceWithText ("esto no es un preset");
+    check (! b.loadPreset (library.describe (bad)) && std::abs (value (b, "rv_mix") - 0.77f) < 0.002f
+           && b.getPresetName() == "Zeta", "Un archivo malo no cambia nada");
+    check (library.import (bad, "Lead") == juce::File(), "Un archivo malo no se puede anadir");
+    bad.deleteFile();
+
+    library.import (file, "Lead");
+    library.import (file, "Lead");
+    library.import (file, "Mi Techno");
+    file.copyFileTo (root.getChildFile ("Suelto.wtpreset"));
+    root.getChildFile ("Pad/Amigo").createDirectory();
+    file.copyFileTo (root.getChildFile ("Pad/Amigo/Zeta.wtpreset"));
+    juce::StringArray order;
+    int factory = 0;
+    for (const auto& p : library.scan())
+        if (p.isFactory()) { ++factory; order.addIfNotAlreadyThere (p.category + "*"); }
+        else order.add (p.category + "/" + p.name);
+    check (factory == (int) factoryPresets().size()
+           && order.joinIntoString (" ") == "Basic* Bass* Bass/Zeta Lead* Lead/Zeta Lead/Zeta(2) Pad* Pad/Amigo - Zeta Pluck* Keys* Rhythm & FX* Mi Techno/Zeta Other/Suelto",
+           "Los del usuario salen en su categoria: " + order.joinIntoString (" "));
+
+    check (library.import (root.getChildFile ("Suelto.wtpreset")) == root.getChildFile ("Bass").getChildFile ("Suelto.wtpreset"),
+           "Al anadir sin elegir, usa la categoria que trae el archivo");
+    root.deleteRecursively();
 }
 
 int main (int argc, char** argv)
@@ -178,14 +218,7 @@ int main (int argc, char** argv)
     check (value (b, "b_level") == 0.0f && value (b, "f_on") == 0.0f && value (b, "m3_src") == 0.0f
            && value (b, "a_level") == 1.0f, "Los mandos nuevos quedan en su valor inicial");
 
-    const auto file = juce::File::createTempFile (".wtpreset");
-    set (a, "rv_mix", 0.77f);
-    check (a.savePresetFile (file) && b.loadPresetFile (file) && std::abs (value (b, "rv_mix") - 0.77f) < 0.002f
-           && b.getPresetName() == file.getFileNameWithoutExtension(), "Guardar y abrir un preset en un archivo");
-    file.replaceWithText ("esto no es un preset");
-    check (! b.loadPresetFile (file) && std::abs (value (b, "rv_mix") - 0.77f) < 0.002f, "Un archivo malo no cambia nada");
-    file.deleteFile();
-
+    testLibrary (a, b);
     testPresets (false);
 
     std::unique_ptr<juce::AudioProcessorEditor> editor (b.createEditor());
@@ -197,6 +230,8 @@ int main (int argc, char** argv)
         const juce::File image { juce::String (argv[1]) };
         image.deleteFile();
         juce::FileOutputStream out { image };
+        if (argc > 2)
+            dynamic_cast<WavetableSynthEditor&> (*editor).showBrowser (true);   // con un segundo argumento, la lista
         juce::PNGImageFormat().writeImageToStream (editor->createComponentSnapshot (editor->getLocalBounds()), out);
     }
 

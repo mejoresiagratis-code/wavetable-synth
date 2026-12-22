@@ -1,7 +1,7 @@
 #pragma once
-#include "PluginProcessor.h"
+#include "PresetBrowser.h"
 
-// Ventana provisional: barra de presets arriba y la lista de mandos debajo.
+// Ventana provisional: barra de presets arriba y, debajo, la lista de mandos o la de presets.
 class WavetableSynthEditor : public juce::AudioProcessorEditor,
                              private juce::Timer
 {
@@ -11,21 +11,22 @@ public:
 
     void paint (juce::Graphics&) override;
     void resized() override;
+    void showBrowser (bool);
 
 private:
     void timerCallback() override;
-    void showMenu();
-    void step (int direction);
     void save();
-
-    // Los presets de fábrica y, detrás, los del usuario por orden alfabético.
-    static juce::Array<juce::File> userPresets();
-    void load (int index, const juce::Array<juce::File>& user);
+    void add();
+    void showError (const juce::String&);
 
     WavetableSynthProcessor& synth;
+    PresetLibrary library;
     juce::GenericAudioProcessorEditor controls;
-    juce::TextButton previous { "<" }, next { ">" }, name, saveButton { "Save" }, folderButton { "Folder" };
+    PresetBrowser browser;
+    juce::TextButton previous { "<" }, next { ">" }, name, saveButton { "Save" }, addButton { "Add" }, folderButton { "Folder" };
+    juce::TooltipWindow tooltips { this };
     std::unique_ptr<juce::FileChooser> chooser;
+    int ticks = 0;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (WavetableSynthEditor)
 };

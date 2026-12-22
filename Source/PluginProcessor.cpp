@@ -465,48 +465,65 @@ void WavetableSynthProcessor::setAllToDefault()
 }
 
 //==============================================================================
-static const juce::Identifier presetNameId { "presetName" };
+juce::String WavetableSynthProcessor::getPresetName() const { return apvts.state.getProperty (Preset::nameProperty, "Init"); }
+juce::String WavetableSynthProcessor::getPresetCategory() const { return apvts.state.getProperty (Preset::categoryProperty, {}); }
 
-juce::String WavetableSynthProcessor::getPresetName() const { return apvts.state.getProperty (presetNameId, "Init"); }
-void WavetableSynthProcessor::setPresetName (const juce::String& name) { apvts.state.setProperty (presetNameId, name, nullptr); }
-
-juce::File WavetableSynthProcessor::presetFolder()
+bool WavetableSynthProcessor::isCurrentPreset (const Preset& p) const
 {
-    return juce::File::getSpecialLocation (juce::File::userDocumentsDirectory)
-               .getChildFile ("Wavetable Synth").getChildFile ("Presets");
+    // Los proyectos de la 0.3.0 solo guardaban el nombre.
+    if (! apvts.state.hasProperty (Preset::categoryProperty))
+        return p.name == getPresetName();
+    return p.name == getPresetName() && p.category == getPresetCategory()
+           && p.isFactory() == (bool) apvts.state.getProperty (Preset::factoryProperty);
 }
 
-void WavetableSynthProcessor::loadFactoryPreset (int index)
+void WavetableSynthProcessor::setCurrentPreset (const Preset& p)
 {
-    const auto& presets = factoryPresets();
-    if (! juce::isPositiveAndBelow (index, (int) presets.size()))
-        return;
+    apvts.state.setProperty (Preset::nameProperty, p.name, nullptr);
+    apvts.state.setProperty (Preset::categoryProperty, p.category, nullptr);
+    apvts.state.setProperty (Preset::factoryProperty, p.isFactory(), nullptr);
+}
 
-    const auto& preset = presets[(size_t) index];
+void WavetableSynthProcessor::loadFactoryValues (int index)
+{
     setAllToDefault();
-    for (const auto& [id, value] : preset.values)
+    for (const auto& [id, value] : factoryPresets()[(size_t) index].values)
     {
         auto* p = apvts.getParameter (id);
         jassert (p != nullptr);
         if (p != nullptr) p->setValueNotifyingHost (p->convertTo0to1 (value));
     }
-    setPresetName (preset.name);
 }
 
-bool WavetableSynthProcessor::loadPresetFile (const juce::File& file)
+bool WavetableSynthProcessor::loadPreset (const Preset& preset)
 {
-    const auto xml = juce::parseXML (file);
-    if (xml == nullptr || ! restoreState (*xml))
-        return false;
-    setPresetName (file.getFileNameWithoutExtension());
+    if (preset.isFactory())
+    {
+        loadFactoryValues (preset.factoryIndex);
+    }
+    else
+    {
+        const auto xml = juce::parseXML (preset.file);
+        if (xml == nullptr || ! restoreState (*xml))
+            return false;
+    }
+    setCurrentPreset (preset);
     return true;
 }
 
-bool WavetableSynthProcessor::savePresetFile (const juce::File& file)
+bool WavetableSynthProcessor::savePreset (const juce::File& file, const PresetLibrary& library)
 {
-    setPresetName (file.getFileNameWithoutExtension());
-    const auto xml = apvts.copyState().createXml();
-    return xml != nullptr && file.getParentDirectory().createDirectory().wasOk() && xml->writeTo (file);
+    const auto preset = library.describe (file);
+    auto state = apvts.copyState();
+    state.setProperty (Preset::nameProperty, preset.name, nullptr);
+    state.setProperty (Preset::categoryProperty, preset.category, nullptr);
+    state.setProperty (Preset::factoryProperty, false, nullptr);
+
+    const auto xml = state.createXml();
+    if (xml == nullptr || ! file.getParentDirectory().createDirectory().wasOk() || ! xml->writeTo (file))
+        return false;
+    setCurrentPreset (preset);
+    return true;
 }
 
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter()

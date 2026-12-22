@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(WavetableSynth VERSION 0.3.0)
+project(WavetableSynth VERSION 0.3.1)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -31,6 +31,10 @@ target_sources(WavetableSynth PRIVATE
     Source/PluginEditor.cpp
     Source/PluginEditor.h
     Source/PluginProcessor.cpp
+    Source/PresetBrowser.cpp
+    Source/PresetBrowser.h
+    Source/PresetLibrary.cpp
+    Source/PresetLibrary.h
     Source/PluginProcessor.h
     Source/SynthEngine.h
     Source/WavetableBank.h)

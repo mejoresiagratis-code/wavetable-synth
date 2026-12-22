@@ -1,6 +1,7 @@
 #pragma once
 #include <juce_audio_processors/juce_audio_processors.h>
 #include "Effects.h"
+#include "PresetLibrary.h"
 #include "SynthEngine.h"
 
 class WavetableSynthProcessor : public juce::AudioProcessor
@@ -35,11 +36,11 @@ public:
     void setStateInformation (const void* data, int sizeInBytes) override;
 
     // Presets. El nombre se guarda con el proyecto.
-    void loadFactoryPreset (int index);
-    bool loadPresetFile (const juce::File&);
-    bool savePresetFile (const juce::File&);
+    bool loadPreset (const Preset&);
+    bool savePreset (const juce::File&, const PresetLibrary& = PresetLibrary());
     juce::String getPresetName() const;
-    static juce::File presetFolder();
+    juce::String getPresetCategory() const;
+    bool isCurrentPreset (const Preset&) const;
 
     juce::AudioProcessorValueTreeState apvts;
 
@@ -56,7 +57,8 @@ private:
     fx::Params readEffects() const;
     void setAllToDefault();
     bool restoreState (const juce::XmlElement&);
-    void setPresetName (const juce::String&);
+    void loadFactoryValues (int index);
+    void setCurrentPreset (const Preset&);
     void handleMidi (const juce::MidiMessage&);
 
     std::array<OscValues, 2> osc {};
