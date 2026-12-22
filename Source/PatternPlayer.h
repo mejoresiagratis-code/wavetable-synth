@@ -332,7 +332,7 @@ struct FactoryPattern { const char* name; Pattern pattern; };
 
 inline const std::array<FactoryPattern, numSlots>& factoryPatterns()
 {
-    constexpr int rest = 99;
+    static constexpr int rest = 99;
     auto make = [] (int steps, std::initializer_list<int> pitch, std::initializer_list<float> velocity,
                     std::initializer_list<float> length, const char* ties = "0")
     {
