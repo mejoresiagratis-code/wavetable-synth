@@ -5,9 +5,6 @@ on:
   pull_request:
   workflow_dispatch:
 
-permissions:
-  contents: write
-
 jobs:
   build-windows:
     runs-on: windows-latest
@@ -33,15 +30,3 @@ jobs:
         with:
           name: WavetableSynth-VST3-Windows
           path: dist/
-
-      - name: Publish release (solo en etiquetas v*)
-        if: startsWith(github.ref, 'refs/tags/v')
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          $zip = "WavetableSynth-VST3-Windows-$env:GITHUB_REF_NAME.zip"
-          Compress-Archive -Path dist/* -DestinationPath $zip
-          "SHA256: " + (Get-FileHash $zip -Algorithm SHA256).Hash
-          gh release create $env:GITHUB_REF_NAME $zip --title "Wavetable Synth $env:GITHUB_REF_NAME" --notes "Plugin VST3 para Windows de 64 bits. Instrucciones en INSTALAR.md, dentro del zip."
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
