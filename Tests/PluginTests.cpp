@@ -187,6 +187,7 @@ void testUi (WavetableSynthProcessor&, WavetableSynthEditor&, void (*check) (boo
 static void savePictures (WavetableSynthProcessor& p, WavetableSynthEditor& editor, const juce::File& folder)
 {
     folder.createDirectory();
+    juce::Thread::sleep (3600);        // que se vaya el aviso de la prueba anterior
     auto picture = [&] (const juce::String& name)
     {
         for (int i = 0; i < 3; ++i) editor.timerCallback();
