@@ -1,5 +1,7 @@
 #pragma once
 #include <juce_audio_processors/juce_audio_processors.h>
+#include "Effects.h"
+#include "PresetLibrary.h"
 #include "SynthEngine.h"
 
 class WavetableSynthProcessor : public juce::AudioProcessor
@@ -10,7 +12,7 @@ public:
 
     void prepareToPlay (double sampleRate, int samplesPerBlock) override;
     void releaseResources() override {}
-    void reset() override { engine.reset(); }
+    void reset() override { engine.reset(); effects.reset(); }
     bool isBusesLayoutSupported (const BusesLayout& layouts) const override;
     void processBlock (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
     using AudioProcessor::processBlock;
@@ -33,6 +35,13 @@ public:
     void getStateInformation (juce::MemoryBlock& destData) override;
     void setStateInformation (const void* data, int sizeInBytes) override;
 
+    // Presets. El nombre se guarda con el proyecto.
+    bool loadPreset (const Preset&);
+    bool savePreset (const juce::File&, const PresetLibrary& = PresetLibrary());
+    juce::String getPresetName() const;
+    juce::String getPresetCategory() const;
+    bool isCurrentPreset (const Preset&) const;
+
     juce::AudioProcessorValueTreeState apvts;
 
 private:
@@ -45,6 +54,11 @@ private:
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
     void connectParameters();
     synth::Params readParameters() const;
+    fx::Params readEffects() const;
+    void setAllToDefault();
+    bool restoreState (const juce::XmlElement&);
+    void loadFactoryValues (int index);
+    void setCurrentPreset (const Preset&);
     void handleMidi (const juce::MidiMessage&);
 
     std::array<OscValues, 2> osc {};
@@ -55,9 +69,17 @@ private:
     Value filterOn {}, filterType {}, cutoff {}, resonance {}, drive {}, keytrack {}, filterEnv {};
     Value voiceMode {}, glide {}, bendRange {}, gain {};
 
+    struct { Value on, mode, drive, tone, mix; } dist {};
+    struct { Value on, low, midHz, mid, high; } eq {};
+    struct { Value on, threshold, ratio, attack, release, makeup; } comp {};
+    struct { Value on, rate, depth, mix; } chorus {};
+    struct { Value on, sync, division, time, feedback, tone, pingPong, mix; } delay {};
+    struct { Value on, size, decay, damping, preDelay, mix; } reverb {};
+
     // Las wavetables se calculan una vez y las comparten todas las copias del plugin.
     juce::SharedResourcePointer<WavetableBank> bank;
     synth::Engine engine { bank.get() };
+    fx::Chain effects;
     juce::AudioBuffer<float> scratch;
     double bpm = 120.0;
 

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(WavetableSynth VERSION 0.2.0)
+project(WavetableSynth VERSION 0.3.1)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -13,6 +13,7 @@ FetchContent_MakeAvailable(JUCE)
 
 juce_add_plugin(WavetableSynth
     COMPANY_NAME "Wavetable Synth Project"
+    BUNDLE_ID com.wavetablesynthproject.wavetablesynth
     IS_SYNTH TRUE
     NEEDS_MIDI_INPUT TRUE
     NEEDS_MIDI_OUTPUT FALSE
@@ -24,7 +25,16 @@ juce_add_plugin(WavetableSynth
     PRODUCT_NAME "Wavetable Synth")
 
 target_sources(WavetableSynth PRIVATE
+    Source/Effects.h
+    Source/FactoryPresets.cpp
+    Source/FactoryPresets.h
+    Source/PluginEditor.cpp
+    Source/PluginEditor.h
     Source/PluginProcessor.cpp
+    Source/PresetBrowser.cpp
+    Source/PresetBrowser.h
+    Source/PresetLibrary.cpp
+    Source/PresetLibrary.h
     Source/PluginProcessor.h
     Source/SynthEngine.h
     Source/WavetableBank.h)
@@ -46,6 +56,9 @@ enable_testing()
 
 add_executable(EngineTests Tests/EngineTests.cpp)
 add_test(NAME EngineTests COMMAND EngineTests)
+
+add_executable(EffectsTests Tests/EffectsTests.cpp)
+add_test(NAME EffectsTests COMMAND EffectsTests)
 
 juce_add_console_app(PluginTests)
 target_sources(PluginTests PRIVATE Tests/PluginTests.cpp)
